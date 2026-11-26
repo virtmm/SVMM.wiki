@@ -1,0 +1,3 @@
+Welcome to the SVMM wiki!
+
+We use this wiki to document SVMM and the different concepts.
