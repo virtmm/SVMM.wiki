@@ -1,0 +1,4 @@
+SVMM uses https://ekv.hexdocs.pm/EKV.html[EKV] and https://github.com/phoenixframework/durable_server[DurableServer] to manage state.
+
+
+
