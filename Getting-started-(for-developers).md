@@ -29,7 +29,55 @@ There are several options to set up configuration for SVMM:
 |GRPC_ENABLED | true | false, 0 or no turns the gRPC listener off.|
 |EKV_STALE_STARTUP | none | `trust` or `wipe`. Tells a multi-member primary what to do when it finds stale EKV data at startup. It applies to one start only.|
 
+The server requires Elixir 1.19 at least to run. The default Elixir version on SLES 16.1 is 1.18 so we are going to install it through `mise`:
 
+```
+$ sudo zypper addrepo https://mise.jdx.dev/rpm/mise.repo
+$ sudo zypper refresh
+$ sudo zypper install mise
+$ echo 'eval "$(mise activate bash)"' >> ~/.bashrc
+```
+
+Now you can use mise to install asdf as your user, but first you need to install some utilities required to compile erlang
+
+```
+sudo zypper install -y gcc-c++ ncurses-devel  libopenssl-devel
+mise install erlang
+mise install elixir
+```
+
+
+
+
+
+
+
+
+
+## How to install Erlang easily (currently not working)
+
+### Add the Erlang-devel repo
+```
+sudo zypper ar -f https://download.opensuse.org/repositories/devel:/languages:/erlang/openSUSE_Factory/ erlang
+sudo zypper install erlang-devel
+````
+
+### Install Elixir 1.20+
+`sudo zypper install elixir`
+
+### Check that the version is correct
+```
+elixir -v
+
+
+
+
+
+# The agent (on SLES 16)
+In order to use libvirt, the agent requires to use CGO.
+
+1. Make sure that libvirt is intalled and running
+2. Install the necessary headers: `sudo zypper install libvirt-devel`
 
 
 
