@@ -54,9 +54,34 @@ $ sudo bin/svmm-agent --insecure --server lab.local:50051
 # Include the port
 ```
 
+By default the development server only listens on 127.0.0.1. You can create a simple configuration file to avoid having to pass LISTEN_IP as an env variable.
+
+`/etc/svmm.conf' 
+
+```
+chargio@lab:~> cat /etc/svmm.conf
+# SVMM configuration. Same file works as a systemd EnvironmentFile.
+# No quotes and no "export": values are read literally.
+
+# --- web UI (read by config/runtime.exs) ---
+LISTEN_IP=::
+PORT=4000
+# Prod only (releases). Generate with: mix phx.gen.secret
+#SECRET_KEY_BASE=replace-with-64+-random-chars
+# Name or IP that browsers use to reach the UI
+#PHX_HOST=10.1.2.3
+
+# --- gRPC for agents (read by Svmm.Config) ---
+#GRPC_ENABLED=true
+#GRPC_PORT=50051
+
+# --- storage and role (read by Svmm.Config) ---
+#NODE_ROLE=primary
+#EKV_DATA_DIR=/var/lib/svmm/ekv
+```
 
 
-You will have to enable the firewall if you want to connect remotely
+You will have to disable the firewall or open the ports if you want to connect remotely.
 ```
 $ sudo firewall-cmd --permanent --add-port=4000/tcp --add-port=50051/tcp # for web-ui and grpc
 $ sudo firewall-cmd --reload
