@@ -47,7 +47,10 @@ mise install elixir
 ```
 
 
-
+You will have to enable the firewall if you want to connect remotely
+```
+$ sudo firewall-cmd --add-port=4000/tcp
+```
 
 
 
