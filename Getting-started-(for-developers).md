@@ -41,10 +41,19 @@ $ echo 'eval "$(mise activate bash)"' >> ~/.bashrc
 Now you can use mise to install asdf as your user, but first you need to install some utilities required to compile erlang
 
 ```
-sudo zypper install -y gcc-c++ ncurses-devel  libopenssl-devel
+sudo zypper install -y gcc-c++ ncurses-devel  libopenssl-devel inotify-tools
 mise install erlang
 mise install elixir
 ```
+
+
+You can actually see that the agent is connecting and sending information.
+```
+$ sudo bin/svmm-agent --insecure --server lab.local:50051
+# Insecure until TLS is available to avoid MITM (don't do this in production)
+# Include the port
+```
+
 
 
 You will have to enable the firewall if you want to connect remotely
