@@ -1,3 +1,15 @@
 Welcome to the SVMM wiki!
 
-We use this wiki to document SVMM and the different concepts.
+SVMM (Simple Virtual Machine Manager) is a control plane for libvirt hosts: a server with a web UI and a REST API, and an agent that runs on every compute node.
+
+== Using SVMM
+
+* link:Installation-guide[Installation guide]: install the server and the agent, connect them, first login.
+* link:Primary-and-replicas[Primary and replicas]: run a primary, connect replicas, share the database, promote a replica.
+* link:User-guide[User guide]: clusters, hosts, VMs, volumes, CD-ROM, console, roles.
+* link:REST-API[REST API]: tokens, roles, examples and the audit trail.
+
+== Working on SVMM
+
+* link:Developer-guide[Developer guide]: repository layout, build, test, how the pieces talk, how to add a feature.
+* link:Distributed-local-database.[Distributed local database]
