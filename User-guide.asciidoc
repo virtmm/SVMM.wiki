@@ -28,7 +28,7 @@ ____
 === Navigation
 
 * *Overview*: counts of hosts, VMs and their states.
-* *Clusters, Hosts, VMs*: lists. A host page is Cockpit-style: connections, storage pools, networks, VMs.
+* *Clusters, Hosts, VMs*: lists. A host page is Cockpit-style: connections, storage pools, networks, the host's own network interfaces (bridges, bonds, VLANs), its PCI devices with IOMMU group and driver (for passthrough), VMs.
 * *Users* (admins): create users, set their role and the clusters they see, set a password, revoke their tokens, delete them.
 * *Infrastructure*: state of the SVMM server itself.
 * *Password*: change your own password.
@@ -55,6 +55,7 @@ Open a VM from the list. From its page you can:
 
 * *Power*: start, shut down, force off, reboot, pause, resume. Only what the current state allows is offered.
 * *Console*: VNC inline or in its own window (system connections only), and a serial console. The VNC toolbar has Ctrl{plus}Alt{plus}Del, a _Send key_ list (Alt{plus}Tab, Alt{plus}F4, Ctrl{plus}Esc, Super, Print Screen, Ctrl{plus}Alt{plus}F1/F2/F3/F7, Ctrl{plus}Alt{plus}Backspace), *Full screen*, *Size* (fit the window, real size with scrollbars, or ask the guest to resize to the window, which needs guest support) and *Quality* (low/medium/high). Size and quality are remembered in your browser.
+* *IP addresses*: next to each network interface of a VM, found through the guest agent (needs `qemu-guest-agent` in the VM), the DHCP lease of a libvirt network, or the host's ARP table; each address shows which one found it (ARP gives no netmask).
 * *Network interfaces*: add, edit, remove, unplug and plug. Add, remove and plug/unplug apply to the running VM and the saved definition; *Edit* changes the saved definition (a new MAC needs a shut-off VM).
 * *CD-ROM*: insert an image (a path on the host, or one suggested from a pool you have listed) or eject. It applies to the running VM and to the saved definition.
 * *Edit XML*: change the saved definition. Name and UUID must stay. Libvirt applies most changes the next time the VM starts.
