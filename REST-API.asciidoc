@@ -96,6 +96,22 @@ B=$SVMM/api/v1/connections/<agent_id>/pools/default/volumes
 curl -s -X POST -H "Authorization: Bearer $TOKEN" $B/refresh      # ask the agent to list
 curl -s -H "Authorization: Bearer $TOKEN" $B                      # read the cached list and its age
 curl -s -X DELETE -H "Authorization: Bearer $TOKEN" $B/old.qcow2
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"data.qcow2","format":"qcow2","capacity_bytes":10737418240}' $B          # create
+curl -s -X POST ... -d '{"capacity_bytes":21474836480}' $B/data.qcow2/resize                # grow only
+curl -s -X POST ... -d '{"clone_to":"copy.raw","format":"raw"}' $B/data.qcow2/clone         # clone and convert
+
+# Disks and shared directories of a VM
+D=$SVMM/api/v1/vms/<agent_id>/<uuid>
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"pool":"default","size_bytes":10737418240,"format":"qcow2","bus":"virtio"}' $D/disks   # new disk
+curl -s -X PATCH ... -d '{"cache":"none","readonly":false}' $D/disks/vdb                       # saved definition
+curl -s -X DELETE ... -d '{"delete_image":true}' $D/disks/vdb                                  # detach
+curl -s -X POST ... -d '{"source_dir":"/srv/data","target":"data","readonly":false}' $D/filesystems  # shut-off VM
+curl -s -X DELETE ... $D/filesystems/data
+
+# What the hosts of a cluster disagree on
+curl -s -H "Authorization: Bearer $TOKEN" $SVMM/api/v1/clusters/<id>/checks
 ....
 
 === Administration (admin)

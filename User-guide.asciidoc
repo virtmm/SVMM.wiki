@@ -36,7 +36,7 @@ ____
 
 === Hosts and storage
 
-Open a host to see its connections, virtual networks and storage pools. Expand a pool and press *Volumes* to list its volumes: the list is fetched when you ask (and shown with its age, with a refresh button), because pools can be large. At most 500 volumes are listed. *Delete* removes a volume, unless a VM uses it. Creating volumes is not available yet.
+Open a host to see its connections, virtual networks and storage pools. Expand a pool and press *Volumes* to list its volumes: the list is fetched when you ask (and shown with its age, with a refresh button), because pools can be large. At most 500 volumes are listed. *Delete* removes a volume, unless a VM uses it. *New volume* creates a raw or qcow2 volume; *Resize or clone* on a volume grows it (a volume only grows; one a running VM uses is grown live) or copies it, optionally converting the format (a clone is refused while a running VM writes the source). Uploading an image is not available yet.
 
 On a system connection you can also create a storage pool (a directory, or an NFS share), and start, stop, refresh, set autostart on or delete a pool from its details. Deleting is refused while a VM has a disk in the pool; *Delete with volumes* removes its volumes first.
 
@@ -57,11 +57,17 @@ Open a VM from the list. From its page you can:
 * *Console*: VNC inline or in its own window (system connections only), and a serial console. The VNC toolbar has Ctrl{plus}Alt{plus}Del, a _Send key_ list (Alt{plus}Tab, Alt{plus}F4, Ctrl{plus}Esc, Super, Print Screen, Ctrl{plus}Alt{plus}F1/F2/F3/F7, Ctrl{plus}Alt{plus}Backspace), *Full screen*, *Size* (fit the window, real size with scrollbars, or ask the guest to resize to the window, which needs guest support) and *Quality* (low/medium/high). Size and quality are remembered in your browser.
 * *IP addresses*: next to each network interface of a VM, found through the guest agent (needs `qemu-guest-agent` in the VM), the DHCP lease of a libvirt network, or the host's ARP table; each address shows which one found it (ARP gives no netmask).
 * *Network interfaces*: add, edit, remove, unplug and plug. Add, remove and plug/unplug apply to the running VM and the saved definition; *Edit* changes the saved definition (a new MAC needs a shut-off VM).
+* *Disks*: add a disk from a volume, an image path or a new image, edit its cache, discard, I/O mode, read-only and shareable (saved definition, applied at the next start) and detach it, optionally deleting the image (shut-off VM). Only the bus types the host reported are offered.
+* *Shared directories*: share a host directory with the guest (virtiofs) or stop sharing it. A shut-off VM only; mount it in the guest with `mount -t virtiofs <tag> /mnt`. Hidden with the reason when the host does not support it.
 * *CD-ROM*: insert an image (a path on the host, or one suggested from a pool you have listed) or eject. It applies to the running VM and to the saved definition.
 * *Edit XML*: change the saved definition. Name and UUID must stay. Libvirt applies most changes the next time the VM starts.
 * *Delete*: asks which disks to remove. Disks only this VM uses are pre-checked; CD-ROMs/ISOs, read-only and shareable images are not; a disk another VM uses cannot be selected.
 
 Actions are sent to the host's agent and may take a few seconds: the *Recent actions* list on the VM page shows what was sent and the result. Delivery is at-most-once; after an agent reconnects the state is re-read from libvirt.
+
+=== Cluster checks
+
+Click a cluster name in *Clusters* to see what its hosts disagree on: a virtual network or a storage pool that is missing on some hosts, defined differently, inactive or nearly full, and a host bridge that is down. The same list is `GET /api/v1/clusters/<id>/checks`. Cluster checks compare what the agents reported, so they are as current as the last report.
 
 === Limits to know about
 
