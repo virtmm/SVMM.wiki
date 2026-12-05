@@ -1,0 +1,13 @@
+link:Home[*SVMM*]
+
+*Using SVMM*
+
+* link:Goals-and-design[Goals and design]
+* link:Installation-guide[Installation guide]
+* link:Primary-and-replicas[Primary and replicas]
+* link:User-guide[User guide]
+* link:REST-API[REST API]
+
+*Working on SVMM*
+
+* link:Developer-guide[Developer guide]

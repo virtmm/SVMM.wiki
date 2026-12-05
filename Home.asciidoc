@@ -4,6 +4,7 @@ SVMM (Simple Virtual Machine Manager) is a control plane for libvirt hosts: a se
 
 == Using SVMM
 
+* link:Goals-and-design[Goals and design]: what SVMM is for and what it deliberately is not.
 * link:Installation-guide[Installation guide]: install the server and the agent, connect them, first login.
 * link:Primary-and-replicas[Primary and replicas]: run a primary, connect replicas, share the database, promote a replica.
 * link:User-guide[User guide]: clusters, hosts, VMs, volumes, CD-ROM, console, roles.
@@ -12,4 +13,3 @@ SVMM (Simple Virtual Machine Manager) is a control plane for libvirt hosts: a se
 == Working on SVMM
 
 * link:Developer-guide[Developer guide]: repository layout, build, test, how the pieces talk, how to add a feature.
-* link:Distributed-local-database.[Distributed local database]
