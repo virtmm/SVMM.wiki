@@ -1,9 +1,9 @@
-== Goals and design principles
+= Goals and design principles
 
 SVMM is a *distributed Cockpit for libvirt*. https://cockpit-project.org/[Cockpit] manages one machine at a time; with ten hosts you keep ten browser tabs and compare them by eye. SVMM keeps what Cockpit does well for one host (see `docs/cockpit-spec/`) and lets you work with the hosts *together*, as one system.
 
-[[1-minimal-resources]]
-=== 1. Minimal resources
+== 1. Minimal resources [[minimal-resources]]
+
 
 SVMM should run on small machines, next to the workload and not on top of it.
 
@@ -12,7 +12,7 @@ SVMM should run on small machines, next to the workload and not on top of it.
 * *Agent*: a single Go binary that keeps one gRPC stream open and talks to the local libvirt. Its footprint still has to be measured (below).
 * *Every guest architecture*: the agent reports what a guest can use (UEFI, TPM, CPU models, disk buses, graphics) for every guest architecture and machine type the host can emulate, not only the host's own, so the UI offers only what will work.* Nothing is polled when it can be pushed: agents send events and the UI follows them.
 
-==== Measuring the agent
+==== Measuring the agent [[measuring-the-agent]]
 
 Measure the *resident set size (RSS)*, the memory the process really holds, on a host that looks like production (real libvirt, a realistic number of VMs), after the agent has been connected for a while:
 
@@ -34,8 +34,7 @@ pidstat -r -u -p $(pidof svmm-agent) 10
 
 Repeat with 0, 10 and 100 VMs to see how it grows, and note the peak (`VmHWM`) right after a full refresh, because registration and the VM list are sent then. For the Go heap itself the agent can be started with `GODEBUG=gctrace=1`, which prints the heap after each collection to its log. Record the numbers here when you have them.
 
-[[2-no-fancy-features]]
-==== Measuring the server
+==== Measuring the server [[measuring-the-server]]
 
 The server is an Erlang VM (the BEAM), so measure both the operating system's view of the process and what the BEAM itself reports.
 
@@ -68,17 +67,16 @@ The two numbers differ: the operating system sees the memory the VM has reserved
 
 *LiveDashboard (development only).* A development server serves Phoenix LiveDashboard at `http://localhost:4000/dev/dashboard`: memory by kind, processes (sorted by memory or message queue), ETS tables, the schedulers, the applications and their supervision trees, and the metrics from `SvmmWeb.Telemetry`. It is the quickest way to see what the BEAM reports and which process uses memory. It is *not* in a production release: its route exists only when `config :svmm_web, dev_routes: true` (set in `config/dev.exs`), because it shows internals without a login.
 
-=== 2. No fancy features
+== 2. No fancy features [[no-fancy-features]]
 
 The goal is to replicate what Cockpit provides, not to compete with a cloud platform. A feature has to answer "does an operator of a few libvirt hosts need this to manage them together?". There are no tenants, quotas, billing, templates marketplaces or schedulers beyond choosing a host for a new VM. The UI is server-rendered (Phoenix LiveView) with almost no JavaScript besides the console.
 
-[[3-know-whether-networks-and-storage-are-right-across-the-cluster]]
-=== 3. Know whether networks and storage are right across the cluster
+
+== 3. Know whether networks and storage are right across the cluster [[know-networks-and-storage-acroos-the-cluster]]
 
 The hard part of running several hosts is not one host, it is whether they agree. A VM that moves or is cloned only works if the network and the storage it names exist and behave the same on the other host. SVMM shows, for a cluster, every host's virtual networks and storage pools side by side, and which VMs use which, so you see at a glance that a network is missing on one host or a pool is inactive, *without logging in to each host to investigate*. Checking that VMs on different hosts can really reach each other builds on that view.
 
-[[4-manage-everything-a-vm-needs]]
-=== 4. Manage everything a VM needs
+== 4. Manage everything a VM needs [[manage-everything-a-vm-needs]]
 
 Create, modify, destroy, start and stop:
 
@@ -88,13 +86,13 @@ Create, modify, destroy, start and stop:
 
 Everything the UI does is also available through the link:REST-API[REST API], with tokens, roles and an audit trail.
 
-[[5-console-and-power-actions]]
-=== 5. Console and power actions
+
+== 5. Console and power actions[[console-and-power-actions]]
 
 Open the VNC or serial console in the browser, and start, shut down, force off, reboot, pause and resume. A *viewer* only sees VMs and opens their console; power actions need a *power user*.
 
-[[6-high-availability-activepassive]]
-=== 6. High availability, active/passive
+
+== 6. High availability, active/passive [[high-availability]]
 
 SVMM is *not active/active*. One server, the *primary*, runs the UI, the API and the agent connections. Any number of *replicas* keep a continuous copy of the database. If the primary breaks, an operator promotes a replica, which already holds the data, so *the metadata is not lost even if a server dies*. Failover is manual on purpose: SVMM cannot tell a dead primary from an unreachable one, and two primaries would corrupt the data.
 
@@ -104,7 +102,7 @@ SVMM is *not active/active*. One server, the *primary*, runs the UI, the API and
 
 Details and the exact steps are in link:Primary-and-replicas[Primary and replicas].
 
-=== Technology choices
+== Technology choices
 
 The choices follow from the goals above.
 
