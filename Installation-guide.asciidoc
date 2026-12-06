@@ -1,4 +1,4 @@
-== Installation guide
+= Installation guide
 
 SVMM has two parts:
 
@@ -15,8 +15,7 @@ ____
 *Security.* The agent channel uses *mutual TLS*: the server and every agent have a certificate from your own private CA, and the server knows an agent by the common name of its certificate. In production both sides require it. For a quick try-out on a trusted machine, development mode (`mix phx.server` in dev) and `-insecure` use plain gRPC; never do that on a network you do not control. Section 3 makes the certificates.
 ____
 
-[[1-server]]
-=== 1. Server
+== 1. Server [[server]]
 
 ==== Requirements
 
@@ -113,8 +112,7 @@ PORT=4000
 * Run it under systemd with `EnvironmentFile=/etc/svmm.conf`.
 * Failover to a replica is manual: stop the old primary first, then promote. See link:Primary-and-replicas[Primary and replicas].
 
-[[2-agent]]
-=== 2. Agent
+== 2. Agent [[agent]]
 
 Run one agent per libvirt connection on every compute node.
 
@@ -198,8 +196,7 @@ bin/svmm-fake-agent -server <server>:50051 -insecure -host-uuid host-1 -hostname
 
 It takes the same `-tls-cert`, `-tls-key` and `-tls-ca` flags as the agent.
 
-[[3-certificates-for-the-agent-channel-mutual-tls]]
-=== 3. Certificates for the agent channel (mutual TLS)
+== 3. Certificates for the agent channel (mutual TLS) [[certificates-for-the-agent]]
 
 Until the `svmm pki` and `svmm-agent enroll` commands exist (planned), you make the certificates yourself. `SVMM/scripts/dev-pki.sh` does it with `openssl` only:
 
@@ -214,8 +211,7 @@ scripts/dev-pki.sh /etc/svmm/pki server.example.com svma-kvm1 svma-kvm2
 * Each agent: copy `<id>.crt` as `agent.crt`, `<id>.key` as `agent.key` (mode 600) and `ca.crt` to `/etc/svmm-agent/pki/`.
 * Certificates last 825 days. There is no renewal or revocation yet: to remove an agent, stop trusting it by replacing the CA, or block its address.
 
-[[4-first-steps-after-connecting]]
-=== 4. First steps after connecting
+=== 4. First steps after connecting [[first-steps-after-connecting]]
 
 [arabic]
 . Log in as `admin`, open *Clusters*, create a cluster.
