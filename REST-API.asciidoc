@@ -104,7 +104,7 @@ curl -s -X POST ... -d '{"clone_to":"copy.raw","format":"raw"}' $B/data.qcow2/cl
 # Disks and shared directories of a VM
 D=$SVMM/api/v1/vms/<agent_id>/<uuid>
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"pool":"default","size_bytes":10737418240,"format":"qcow2","bus":"virtio"}' $D/disks   # new disk
+  -d '{"pool":"default","volume":"data.qcow2","size_bytes":10737418240,"format":"qcow2","bus":"virtio"}' $D/disks   # new disk
 curl -s -X PATCH ... -d '{"cache":"none","readonly":false}' $D/disks/vdb                       # saved definition
 curl -s -X DELETE ... -d '{"delete_image":true}' $D/disks/vdb                                  # detach
 curl -s -X POST ... -d '{"source_dir":"/srv/data","target":"data","readonly":false}' $D/filesystems  # shut-off VM
@@ -112,6 +112,18 @@ curl -s -X DELETE ... $D/filesystems/data
 
 # What the hosts of a cluster disagree on
 curl -s -H "Authorization: Bearer $TOKEN" $SVMM/api/v1/clusters/<id>/checks
+
+# The networks and pools of a cluster, host by host
+curl -s -H "Authorization: Bearer $TOKEN" $SVMM/api/v1/clusters/<id>/resources
+curl -s -H "Authorization: Bearer $TOKEN" "$SVMM/api/v1/vms?q=10.1.2"       # by name, UUID, IP or MAC
+
+# Fencing (admin): BMC settings and power
+H=$SVMM/api/v1/hosts/<uuid>/fencing
+curl -s -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"kind":"redfish","address":"bmc.example","username":"root","password":"..."}' $H
+curl -s -H "Authorization: Bearer $TOKEN" $H/power                            # power state
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"action":"off"}' $H/power                                              # on, off, reset, cycle
 ....
 
 === Administration (admin)

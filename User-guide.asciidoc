@@ -69,6 +69,20 @@ Actions are sent to the host's agent and may take a few seconds: the *Recent act
 
 Click a cluster name in *Clusters* to see what its hosts disagree on: a virtual network or a storage pool that is missing on some hosts, defined differently, inactive or nearly full, and a host bridge that is down. The same list is `GET /api/v1/clusters/<id>/checks`. Cluster checks compare what the agents reported, so they are as current as the last report.
 
+The page also lists every network and storage pool of the cluster with what each host has (`GET /api/v1/clusters/<id>/resources`), and warns about two VMs with the same MAC or the same reported IP. A host page warns about a pool that is nearly full or over-committed (its volumes add up to more than its capacity; only volumes already listed count, so open a pool to include it).
+
+=== Finding a VM by address
+
+The search box of the VM list also matches an IP address (as the guest reported it) or a MAC; `GET /api/v1/vms?q=` does the same.
+
+=== Network interfaces and image formats
+
+The add and edit forms of a network interface suggest the host's virtual networks and bridges, and refuse one the host reported it does not have. The volume and disk forms offer only the image formats the host's `qemu-img` supports.
+
+=== Fencing
+
+Admins can set the management controller (BMC) of a host on its page: Redfish, or IPMI when `ipmitool` is installed on the server. *Power state*, *Power on*, *Power off*, *Reset* and *Power cycle* then go through the controller, not the agent, so they work for a host that stopped answering. Off and reset are hard: the host does not shut down first. The password is stored encrypted and never shown; changing `SECRET_KEY_BASE` means entering it again. Every action is audited. REST: `/api/v1/hosts/<uuid>/fencing` and `/fencing/power`.
+
 === Limits to know about
 
 * There is no automatic enrolment of agents yet: certificates are made by hand (link:Installation-guide[Installation guide], section 3) and have no renewal or revocation.

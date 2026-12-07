@@ -236,3 +236,72 @@ If a host does not appear: check `-server` includes the port, the firewall allow
 |Host shows a libvirt error |`libvirtd` not running, or the agent user may not use the socket
 |Console says VNC listens on `0.0.0.0` |set the VM's VNC `listen` to `127.0.0.1` (Edit XML); the console only relays loopback or unix sockets
 |===
+
+== 5. Worked example: one lab machine with TLS, a system agent and a session agent [[worked-example]]
+
+This is exactly what was done to test SVMM on a real libvirt host (`lab.local`, openSUSE Leap 16.1, libvirt 12.4, user `chargio` with `sudo`). Replace the names to repeat it. Nothing here needs installing beyond the requirements in sections 1 and 2.
+
+*1. Build.* The sources are checked out side by side (`svmm`, `svmm-agent`, `svmm-proto`).
+
+....
+cd ~/workspace/svmm       && scripts/svmm_server.sh build     # release in _build/prod/rel/svmm, and the SBOM
+cd ~/workspace/svmm-agent && go build -o /tmp/svmm-agent ./cmd/svmm-agent
+....
+
+*2. Certificates.* One CA, the server certificate for the name agents use, and one certificate per agent. The *common name is the agent id*, so the system agent and the session agent of the same machine need two certificates.
+
+....
+mkdir -p ~/svmm-test && cd ~/svmm-test
+~/workspace/svmm/scripts/dev-pki.sh ~/svmm-test/pki lab.local svma-lab svma-lab-session
+# pki/: ca.crt ca.key server.crt server.key svma-lab.{crt,key} svma-lab-session.{crt,key}
+....
+
+*3. Server settings.* The release reads `svmm.conf` from its working directory (or `/etc/svmm.conf`). It refuses to start when a value is missing or wrong.
+
+....
+SERVER_IP=lab.local
+NODE_NAME=primary@lab.local
+ERLANG_COOKIE=<openssl rand -base64 32>
+EKV_DATA_DIR=/home/chargio/svmm-test/ekv
+SECRET_KEY_BASE=<mix phx.gen.secret>
+PHX_HOST=lab.local
+LISTEN_IP=::
+PORT=4000
+SVMM_ADMIN_PASSWORD=change-me
+GRPC_TLS_CERT=/home/chargio/svmm-test/pki/server.crt
+GRPC_TLS_KEY=/home/chargio/svmm-test/pki/server.key
+GRPC_TLS_CA=/home/chargio/svmm-test/pki/ca.crt
+....
+
+*4. Start the server* from the folder that holds `svmm.conf` (`chmod 600` it; it has secrets):
+
+....
+cd ~/svmm-test && ~/workspace/svmm/_build/prod/rel/svmm/bin/svmm start      # or `daemon`; stop with `... stop`
+....
+
+The log lists the settings in use and `Running Svmm.Grpc.Endpoint ... using https://0.0.0.0:50051`.
+
+*5. Start the agents.* The system agent needs root (libvirt `qemu:///system`). The session agent runs as an ordinary user and sees only that user's VMs, pools and networks (`qemu:///session`). Both report the same host: the host identity is a hash of `/etc/machine-id`.
+
+....
+P=~/svmm-test/pki
+sudo /tmp/svmm-agent -agent-id svma-lab -server lab.local:50051 \
+  -tls-cert $P/svma-lab.crt -tls-key $P/svma-lab.key -tls-ca $P/ca.crt
+/tmp/svmm-agent -agent-id svma-lab-session -libvirt-uri qemu:///session -server lab.local:50051 \
+  -tls-cert $P/svma-lab-session.crt -tls-key $P/svma-lab-session.key -tls-ca $P/ca.crt
+....
+
+A second machine (or `svmm-fake-agent`) is one more `dev-pki.sh` certificate (`scripts/dev-pki.sh ~/svmm-test/pki lab.local svma-other` adds it to the same CA) and the same flags with its own `-agent-id`.
+
+*6. The web UI and the API.* In production the UI redirects plain HTTP to HTTPS and expects a TLS proxy in front of it (which sets `X-Forwarded-Proto: https`). Without a proxy, use the machine itself (`http://localhost:4000`, which is exempt, for example through `ssh -L 4000:localhost:4000 lab.local`) or send the header when testing the API:
+
+....
+# an API token for admin (the UI's "API tokens" page does the same)
+cd ~/svmm-test && ~/workspace/svmm/_build/prod/rel/svmm/bin/svmm rpc \
+  'IO.puts(elem(Svmm.Auth.Tokens.create("admin", %{name: "lab", role: "admin"}), 1))'
+curl -H "Authorization: Bearer $TOKEN" -H "X-Forwarded-Proto: https" http://lab.local:4000/api/v1/hosts
+....
+
+*7. Try it without touching your own VMs.* Create objects with a clear prefix (`svmm-test-*`): a directory pool (`POST /connections/svma-lab/pools`), an isolated network, then a VM on them. The cleanup is the delete calls of the REST API, or the *Delete* buttons.
+
+*What was seen on this setup:* the host report (networks, pools, 38 PCI devices, 4 interfaces, TuneD profile, CPU generation), pool and network creation, volume create, resize (also online), clone with conversion and across pools, disks added and removed on running and shut-off VMs, a virtiofs share, NIC hot-add, the cluster checks across two hosts, a session connection with user networking, IP addresses from the guest agent, the VNC tunnel (the QEMU `RFB 003.008` handshake) and VM changes made with `virsh` appearing within seconds.
