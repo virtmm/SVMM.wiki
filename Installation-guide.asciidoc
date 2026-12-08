@@ -156,6 +156,7 @@ With those files in `/etc/svmm-agent/pki/` (`agent.crt`, `agent.key`, `ca.crt`, 
 |`-tls-cert` |`SVMM_TLS_CERT` |`/etc/svmm-agent/pki/agent.crt` |Agent certificate. Its common name must equal the agent id
 |`-tls-key` |`SVMM_TLS_KEY` |`/etc/svmm-agent/pki/agent.key` |Its private key
 |`-tls-ca` |`SVMM_TLS_CA` |`/etc/svmm-agent/pki/ca.crt` |CA that signed the server certificate. The only CA trusted
+|`-tls-server-name` |`SVMM_TLS_SERVER_NAME` |the host of `-server` |Name the server certificate must carry, when it is not the host you connect to: connecting by IP address, or through a tunnel
 |`-insecure` |`SVMM_INSECURE` |`false` |No TLS. Development only; logged at every connection attempt
 |`-agent-id` |`AGENT_ID` |`svma-<hostname>` |Name of this connection
 |`-libvirt-uri` |`LIBVIRT_URI` |`qemu:///system` |`qemu:///session` for a user session
@@ -211,7 +212,7 @@ scripts/dev-pki.sh /etc/svmm/pki server.example.com svma-kvm1 svma-kvm2
 * Each agent: copy `<id>.crt` as `agent.crt`, `<id>.key` as `agent.key` (mode 600) and `ca.crt` to `/etc/svmm-agent/pki/`.
 * Certificates last 825 days. There is no renewal or revocation yet: to remove an agent, stop trusting it by replacing the CA, or block its address.
 * Check the result before starting anything: `openssl verify -CAfile ca.crt server.crt svma-kvm1.crt` must print `OK` for each file, and `openssl x509 -in svma-kvm1.crt -noout -subject` must show `CN = svma-kvm1`. The script is run from the `SVMM/` directory of the source tree; it needs nothing but `openssl`.
-* The server name is a DNS name (`localhost` and `127.0.0.1` are added). If agents reach the server by an IP address, that address is not in the certificate: use a name, in DNS or in `/etc/hosts`.
+* The server name is a DNS name (`localhost` and `127.0.0.1` are added). If agents reach the server by an IP address, that address is not in the certificate: either use a name (DNS or `/etc/hosts`), or keep the address in `-server` and give the certificate name with `-tls-server-name lab.local` (`SVMM_TLS_SERVER_NAME`). Only the name is checked, so `-server 127.0.0.1:50051 -tls-server-name lab.local` works on the server machine itself.
 
 ==== Other secrets of the server
 
