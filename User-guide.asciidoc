@@ -83,6 +83,14 @@ The add and edit forms of a network interface suggest the host's virtual network
 
 Admins can set the management controller (BMC) of a host on its page: Redfish, or IPMI when `ipmitool` is installed on the server. *Power state*, *Power on*, *Power off*, *Reset* and *Power cycle* then go through the controller, not the agent, so they work for a host that stopped answering. Off and reset are hard: the host does not shut down first. The password is stored encrypted and never shown; changing `SECRET_KEY_BASE` means entering it again. Every action is audited. REST: `/api/v1/hosts/<uuid>/fencing` and `/fencing/power`.
 
+=== VMs made outside SVMM
+
+Every VM has an origin. A VM SVMM created is *managed*; one that was found on a host (made with `virsh`, another tool, a restore) is *external* and has a badge in the VM list, a filter (`?origin=external` in REST) and an *Adopt* button on its page. Adopting tells SVMM that it manages the VM; nothing else changes yet. The host has to be in a cluster: new hosts join the built-in *Default* cluster, which you can leave by moving the host to a cluster of your own (the Default cluster cannot be deleted). The cluster page counts its external VMs and can adopt them all at once (`POST /api/v1/clusters/<id>/adopt`).
+
+=== Changes made outside SVMM
+
+The agent listens to libvirt events (VM lifecycle, devices added or removed, a changed description), so a VM started, stopped, defined or edited with `virsh` shows up in SVMM within about a second. A full comparison every minute catches what libvirt does not announce, for example `virsh setvcpus --config`; if the connection cannot deliver events, the agent compares every 5 s instead. Volumes, autostart and snapshots are not covered yet.
+
 === Limits to know about
 
 * There is no automatic enrolment of agents yet: certificates are made by hand (link:Installation-guide[Installation guide], section 3) and have no renewal or revocation.

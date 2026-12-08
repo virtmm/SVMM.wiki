@@ -77,6 +77,8 @@ UI/API → SvmmScheduler.submit(action, params)      choose the agent (Placement
        → Registry, VmStates, PubSub "agents" → LiveViews reload
 ....
 
+On the agent, `hypervisor.ChangeNotifier` (implemented in `internal/libvirt/events.go`) reports libvirt lifecycle, device and metadata events; `internal/agent` then compares the VMs after a 200 ms delay, with a full comparison every minute as a safety net and a 5 s poll when the hypervisor has no events (the fake agent).
+
 Inbound events pass `Svmm.Agents.Ingress.handle/1`, which updates the runtime stores and broadcasts on `Svmm.PubSub`. LiveViews use the `LiveRefresh` on_mount hook, which coalesces those events into one `:reload`.
 
 ==== Adding an agent command (checklist)

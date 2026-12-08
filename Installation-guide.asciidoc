@@ -210,6 +210,12 @@ scripts/dev-pki.sh /etc/svmm/pki server.example.com svma-kvm1 svma-kvm2
 * Server: keep `server.crt`, `server.key` and `ca.crt` in `/etc/svmm/pki/` (or point `GRPC_TLS_*` at them). *Keep `ca.key` off the agents and the server if you can*; whoever has it can create agents.
 * Each agent: copy `<id>.crt` as `agent.crt`, `<id>.key` as `agent.key` (mode 600) and `ca.crt` to `/etc/svmm-agent/pki/`.
 * Certificates last 825 days. There is no renewal or revocation yet: to remove an agent, stop trusting it by replacing the CA, or block its address.
+* Check the result before starting anything: `openssl verify -CAfile ca.crt server.crt svma-kvm1.crt` must print `OK` for each file, and `openssl x509 -in svma-kvm1.crt -noout -subject` must show `CN = svma-kvm1`. The script is run from the `SVMM/` directory of the source tree; it needs nothing but `openssl`.
+* The server name is a DNS name (`localhost` and `127.0.0.1` are added). If agents reach the server by an IP address, that address is not in the certificate: use a name, in DNS or in `/etc/hosts`.
+
+==== Other secrets of the server
+
+`SECRET_KEY_BASE` also encrypts the BMC passwords stored for fencing (AES-256-GCM). Keep it, and use the same value on every replica; if it changes, the browser sessions end and the stored BMC passwords can no longer be read (enter them again on the host page).
 
 === 4. First steps after connecting [[first-steps-after-connecting]]
 
