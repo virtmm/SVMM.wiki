@@ -69,6 +69,28 @@ Actions are sent to the host's agent and may take a few seconds: the *Recent act
 
 Click a cluster name in *Clusters* to see what its hosts disagree on: a virtual network or a storage pool that is missing on some hosts, defined differently, inactive or nearly full, and a host bridge that is down. The same list is `GET /api/v1/clusters/<id>/checks`. Cluster checks compare what the agents reported, so they are as current as the last report.
 
+=== Importing a host adopts its VMs
+
+When an administrator puts a host in a cluster (host page, or `PUT /api/v1/hosts/<uuid>/cluster`), the VMs on it that SVMM did not make are *adopted* at once, so the cluster manages them. VMs where adopting could promise something untrue are *held*: they stay external and the page (or the `adoption.held` list of the API) says why:
+
+* the host has not reported its networks and storage yet (adopt later with *Adopt all* on the cluster page);
+* the VM's state is unknown or crashed;
+* it uses a device of the host (PCI or USB passthrough), so it cannot run elsewhere;
+* all its disks are on storage only this host has, and the cluster has other hosts;
+* a network or bridge it uses is missing on another host of the cluster;
+* its UUID or a MAC address is also on a VM of another host.
+
+Nothing is adopted into the Default cluster. Send `"adopt": false` to move a host without adopting. An adopted VM can be released with *Stop managing* on its page (`DELETE /api/v1/vms/<agent>/<uuid>/adopt`). SVMM cannot see that another tool (oVirt, OpenStack, a script) manages the same VM: check before importing a host that such a tool also uses.
+
+=== Clusters are homogeneous
+
+A cluster is a set of hosts where any VM can be created, started and, later, migrated, so its hosts must be alike. The only exception is a VM that uses a device of one host (a passed-through PCI or USB device). The cluster checks list where the hosts differ:
+
+* *Errors* (a VM could not run everywhere): guest architectures, hypervisor, hardware virtualization, CPU vendor, default machine type, UEFI, virtual TPM, VNC, SPICE, disk buses, snapshots, shared directories, disk image formats and helper tools such as `swtpm`, `virtiofsd` and `qemu-img`.
+* *Warnings* (a live migration may be refused): CPU model and generation (VMs use the host CPU), hypervisor and libvirt versions.
+
+An administrator cannot move a host into a cluster it would make inhomogeneous: the host page and `PUT /api/v1/hosts/<uuid>/cluster` (409 `incompatible_host`, with `differences`) say what differs. Fix the host (install the missing package) or put it in another cluster. Moving a host out (Unassigned) is always allowed. A host that has not reported its capabilities (an older agent) is not compared. The *Default* cluster, where new hosts wait, is not a real cluster: it has no checks, no automatic placement (create a VM there by choosing its host) and no migration, and it takes any host.
+
 The page also lists every network and storage pool of the cluster with what each host has (`GET /api/v1/clusters/<id>/resources`), and warns about two VMs with the same MAC or the same reported IP. A host page warns about a pool that is nearly full or over-committed (its volumes add up to more than its capacity; only volumes already listed count, so open a pool to include it).
 
 === Finding a VM by address

@@ -45,6 +45,45 @@ Actions that reach an agent answer `202`:
 
 Poll `GET /api/v1/commands/:id` until `status` is `ok`, `error` or `timeout`. Delivery is at-most-once; a `timeout` means no answer arrived, not that nothing happened.
 
+==== Result and error codes
+
+When a command ends, `result` is `{"status": "ok" | "error", "error_code": ..., "message": "...", "data": {...}}`. `error_code` is `null` on success, and on failure one of:
+
+[cols="1,3"]
+|===
+|`not_found` |the VM, volume, pool or network does not exist on that host
+|`invalid_params` |the agent refused the parameters
+|`invalid_state` |the state does not allow it (a running VM, an inactive pool)
+|`already_exists` |the name is taken
+|`in_use` |something still uses it (a disk in a pool, a volume a VM has)
+|`busy` |another operation holds it; try again later
+|`no_space` |the pool or disk is full
+|`permission_denied` |the hypervisor refused the agent
+|`unsupported` |this host or libvirt cannot do it
+|`timeout` |the agent gave up waiting for libvirt
+|`cancelled` |the operation was cancelled
+|`hypervisor_error` |libvirt failed in a way not listed above; `message` has its text
+|`internal` |a bug or an unexpected failure of the agent
+|===
+
+Treat an unknown value as `hypervisor_error`: new codes can be added.
+
+==== Progress of long operations
+
+While `status` is `pending`, a long operation (cloning or copying a volume, creating a VM from a template disk) reports how far it is in `progress`, otherwise `null`:
+
+....
+"progress": {"step": "copying", "message": "Copying a.qcow2", "percent": 40,
+             "bytes_done": 4294967296, "bytes_total": 10737418240,
+             "step_index": 1, "step_count": 3, "at": "2026-12-09T17:10:00Z"}
+....
+
+`percent` is `null` when the agent cannot tell (show a busy indicator, not 0%); `step_count` is 0 when the number of steps is unknown. Progress is best effort and at-most-once: poll the command, and rely on `status` for the end. It is dropped when the command finishes.
+
+=== Server state
+
+`GET /api/v1/server` (admin) returns what the Server page shows: `server` (nodes with role, connected and registered agents, EKV and gRPC health, uptime, version), `counts` (clusters, hosts, connections, VMs by state) and `topology` totals. `GET /api/v1/hosts/:uuid` includes the host's `capabilities` (hypervisor, libvirt version, supported disk formats and devices).
+
 === Examples
 
 ....
@@ -138,6 +177,8 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
 # Create a cluster and move a host into it
 curl -s -X POST  ... -d '{"name":"production"}' $SVMM/api/v1/clusters
 curl -s -X PUT   ... -d '{"cluster_id":"<id>"}' $SVMM/api/v1/hosts/<host_uuid>/cluster    # null = unassigned
+# the answer has `adoption`: how many external VMs of the host were adopted, and which were held and why (send "adopt": false to skip)
+# 409 incompatible_host when the host differs from the cluster (a VM could not run on all hosts): the answer lists `differences`
 
 # Create a power user and give them clusters (this takes effect at once, also for their tokens)
 curl -s -X POST  ... -d '{"username":"ana","password":"...","roles":["power_user"],"clusters":["<id>"]}' $SVMM/api/v1/users
