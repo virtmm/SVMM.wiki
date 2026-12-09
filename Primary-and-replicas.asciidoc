@@ -136,6 +136,34 @@ A replica that becomes primary must be able to serve agents and users immediatel
 * the same `SECRET_KEY_BASE` and `ERLANG_COOKIE`, so existing browser sessions survive and the other replicas can join;
 * the firewall open for `4000` and `50051`.
 
+[[what-a-replica-can-read]]
+=== What a replica can read, and who can become one
+
+Read this before you add a replica or keep copies of the database.
+
+*Joining.* A replica is accepted when it has the Erlang cookie (`ERLANG_COOKIE`) and can reach the primary's distribution ports (`4369/tcp` and the range you fixed). *Nobody approves it and the primary keeps no list of allowed replicas.* From the moment it connects, it receives every write. The same copy exists in the `shard_N.db` files of `EKV_DATA_DIR` and in every backup of that directory; they are plain SQLite and are not encrypted by SVMM.
+
+*What is in the copy.*
+
+[cols=",,",options="header",]
+|===
+|Data |Stored as |What someone with the copy gets
+|User passwords |PBKDF2-SHA256, 210000 iterations, random salt |Not the passwords. They can guess them offline: strong passwords hold, weak ones do not.
+|API tokens |SHA-256 of the secret |Nothing usable: the secrets are random and long. Token ids and roles are visible.
+|BMC (fencing) passwords |AES-256-GCM, key derived from `SECRET_KEY_BASE` |Unreadable without `SECRET_KEY_BASE`. A replica needs that value to take over (see above), so a stolen replica _machine_ gives them, a stolen copy of the files alone does not.
+|Everything else |plain |Clusters, hosts, VM XML, usernames and roles, the audit trail, BMC addresses and user names
+|===
+
+*The cookie is the weak point.* Whoever has it can run any code on the primary, not only copy data: read its configuration (including `SECRET_KEY_BASE`), create an admin or issue a token. Treat it like a root password:
+
+* generate it with `openssl rand -base64 32`, one per installation, and keep it out of repositories and tickets;
+* open `4369/tcp` and the distribution range only between the server nodes (firewall), never to agents, users or the internet;
+* keep `/etc/svmm.conf` and `/etc/svmm.primary.conf` readable by root and the service user only (`chmod 600`);
+* encrypt the disk or volume that holds `EKV_DATA_DIR` and its backups;
+* change the cookie (on every node, with a restart) when a replica machine or a backup is lost or retired. Rotate `SECRET_KEY_BASE` too if it was on that machine; stored BMC passwords then have to be entered again.
+
+*Not there yet* (planned, see `SVMM/TODO.md` section 6 and architecture §10.4): an allowlist of replica node names on the primary, TLS with client certificates for Erlang distribution (so a stolen cookie is not enough to join), approval of a new replica, and a fencing key kept off the replicas (`FENCING_KEY`).
+
 [[5-move-the-primary-to-a-replica-promotion]]
 === 5. Move the primary to a replica (promotion)
 
@@ -174,7 +202,7 @@ Agents connect to one address (`-server host:50051`) and the browser to the UI. 
 
 With mutual TLS the server certificate must contain that shared name, and the new primary needs the same certificate, key and CA as the old one, since the agents trust only that CA. Agent certificates stay valid.
 
-There is no floating-IP support or agent "redirect" in SVMM yet.
+There is no floating-IP support or agent "redirect" in SVMM yet. Failover stays manual (active/passive): a person promotes a replica. Automatic migration is planned only for a future 3-node cluster.
 
 ==== Bring the old primary back as a replica
 

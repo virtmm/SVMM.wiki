@@ -20,7 +20,7 @@ ____
 ==== Requirements
 
 * Elixir 1.20 or newer and a matching Erlang/OTP, `git`, a C compiler.
-* Ports `4000/tcp` (UI and API) and `50051/tcp` (agents) reachable.
+* Ports `4000/tcp` and `4443/tcp` (UI and API; 4000 only redirects) and `50051/tcp` (agents) reachable.
 
 SLES 16 ships Elixir 1.18, which is too old. Install it with `mise`:
 
@@ -62,7 +62,7 @@ Open `http://<server>:4000` and log in as `admin`. `LISTEN_IP` defaults to `127.
 Open the firewall if the agents or your browser are on other machines:
 
 ....
-sudo firewall-cmd --permanent --add-port=4000/tcp --add-port=50051/tcp
+sudo firewall-cmd --permanent --add-port=4000/tcp --add-port=4443/tcp --add-port=50051/tcp
 sudo firewall-cmd --reload
 ....
 
@@ -74,6 +74,12 @@ Settings come from, in increasing priority: defaults, `/etc/svmm.conf`, `./svmm.
 # /etc/svmm.conf
 LISTEN_IP=::
 PORT=4000
+# HTTPS of the web UI (production): true serves HTTPS on HTTPS_PORT and PORT only redirects;
+# proxy is plain HTTP behind a TLS proxy; false is no TLS, for trying it out only.
+#WEB_TLS=true
+#HTTPS_PORT=4443
+#WEB_TLS_CERT=/etc/svmm/pki/server.crt   # default: GRPC_TLS_CERT, else this
+#WEB_TLS_KEY=/etc/svmm/pki/server.key
 #GRPC_PORT=50051
 #EKV_DATA_DIR=/var/lib/svmm/ekv
 #NODE_ROLE=primary
@@ -83,7 +89,11 @@ PORT=4000
 |===
 |Option |Default |Purpose
 |`LISTEN_IP` |`127.0.0.1` (dev), all interfaces (prod) |Address of the web UI. `::` = all, IPv4 and IPv6
-|`PORT` |`4000` |Web UI and REST API
+|`PORT` |`4000` |Web UI and REST API over plain HTTP. With `WEB_TLS=true` this port only redirects to HTTPS
+|`WEB_TLS` |`true` (prod), off in dev |`true`: the server serves HTTPS itself on `HTTPS_PORT` and redirects plain HTTP to it. `proxy`: plain HTTP behind a TLS proxy (it must set `X-Forwarded-Proto`). `false`: no TLS at all, nothing is redirected (see "Running the web UI without TLS")
+|`HTTPS_PORT` |`4443` |HTTPS port of the web UI and API. `443` needs the right to bind low ports
+|`WEB_TLS_CERT` |`GRPC_TLS_CERT`, else `/etc/svmm/pki/server.crt` |Certificate of the web UI; by default the one the agent channel uses, so one certificate for both
+|`WEB_TLS_KEY` |`GRPC_TLS_KEY`, else `/etc/svmm/pki/server.key` |Its private key
 |`SECRET_KEY_BASE` |none |*Required in production.* Signs cookies. Generate with `mix phx.gen.secret`
 |`PHX_HOST` |`DNS_CLUSTER_QUERY` or `localhost` |Name browsers use for the UI
 |`SVMM_ADMIN_PASSWORD` |none |Creates/resets the `admin` user (see above)
@@ -103,12 +113,48 @@ PORT=4000
 |`EKV_STALE_STARTUP` |none |`trust` or `wipe`: what a multi-member primary does with stale data at startup (one start only)
 |===
 
+==== Web UI and HTTPS [[web-ui-and-https]]
+
+In production (a release) the server speaks HTTPS itself. Nothing has to run in front of it.
+
+[cols=",,",options="header",]
+|===
+|`WEB_TLS` |What listens |Use it for
+|`true` (default) |`HTTPS_PORT` (`4443`) serves the UI and the API over TLS. `PORT` (`4000`) answers only with a redirect to HTTPS |a normal installation
+|`proxy` |`PORT` serves plain HTTP, and plain requests are redirected unless the proxy sends `X-Forwarded-Proto: https` |nginx, Caddy, HAProxy or a cloud load balancer ends TLS
+|`false` |`PORT` serves plain HTTP, nothing is redirected |trying it out on a closed network. *Never for a real installation*: passwords, session cookies and API tokens cross the network in clear
+|===
+
+*With `WEB_TLS=true`* you need a certificate and key for the name browsers use. By default the server reads the same `server.crt` and `server.key` as the agent channel (section 3 makes them), so one certificate serves both. To use another one, set `WEB_TLS_CERT` and `WEB_TLS_KEY`. The name in the certificate must be the one in the address bar: `dev-pki.sh /etc/svmm/pki lab.local ...` makes a certificate for `lab.local` (and `localhost`, `127.0.0.1`).
+
+Then:
+
+* `http://lab.local:4000/...` answers `301` (`307` for a POST) to `https://lab.local:4443/...`, with the same path and query. The name you typed is kept, so it works by name or by address as long as the certificate has it.
+* Answers over HTTPS carry `Strict-Transport-Security: max-age=31536000`. A browser that has seen it uses HTTPS for that host name, on any port, for a year (see below for the way back).
+* `localhost` and `127.0.0.1` are never redirected. A health check or a `curl` on the server machine works over plain HTTP on `PORT`, and so does `ssh -L 8080:localhost:4000 server` with `http://localhost:8080`. Over a tunnel like that the live pages (LiveView) are refused unless the page's host name is the server's (`PHX_HOST`); use HTTPS by name for normal work.
+* Open `4443/tcp` (and `4000/tcp` for the redirect) in the firewall.
+* A browser warns about a certificate from your own CA until you import `ca.crt` as a trusted authority (in the system or browser certificate store). `curl` takes `--cacert ca.crt`.
+* To use the standard ports, set `PORT=80` and `HTTPS_PORT=443`. A service that is not root needs permission to bind them: `AmbientCapabilities=CAP_NET_BIND_SERVICE` in the systemd unit, or `sudo setcap cap_net_bind_service=+ep` on the Erlang `beam.smp` of the release.
+* The server refuses to start, and says which file, when the certificate or key cannot be read.
+* Renew the certificate by replacing the files and restarting; there is no reload yet.
+
+*Running the web UI without TLS.* Set `WEB_TLS=false` in `/etc/svmm.conf` (or the environment) and restart:
+
+....
+WEB_TLS=false
+PORT=4000
+....
+
+The UI and API are then on `http://<server>:4000`, with no redirect and no `Strict-Transport-Security`. The start-up summary says `no TLS (WEB_TLS=false)`. In the development environment (`mix phx.server`) this is already the case and nothing needs setting. The agent channel is separate: `GRPC_TLS=false` turns off its TLS (development only). If a browser has already seen the HTTPS site, it keeps going to HTTPS for the host name until the HSTS entry expires: use the server's IP address instead of the name, a private window, or clear it (Chrome: `chrome://net-internals/#hsts`, "Delete domain security policies"; Firefox: forget the site in the history).
+
+*Behind a reverse proxy* set `WEB_TLS=proxy`. The proxy listens on 443 with the certificate, passes the request to `PORT`, and must send `Host` and `X-Forwarded-Proto: https` (for the console and the live pages also the WebSocket upgrade headers). Without that header every request is redirected and the login loops.
+
 ==== Production notes
 
 * Want a standby copy of the server? See link:Primary-and-replicas[Primary and replicas].
 * Run with `MIX_ENV=prod` after `mix assets.deploy`, and set `SECRET_KEY_BASE`.
 * In production the gRPC listener *refuses to start* unless the three `GRPC_TLS_*` files exist (or you set `GRPC_TLS=false`). See section 3.
-* In production the UI forces HTTPS (HSTS): put it behind a reverse proxy that terminates TLS and sets `X-Forwarded-Proto`, or you will be redirected in a loop over plain HTTP.
+* In production the server *serves HTTPS itself* and refuses to start unless the certificate and key can be read (`WEB_TLS_CERT`, `WEB_TLS_KEY`; by default the same files as the agent channel). Plain HTTP on `PORT` only redirects to HTTPS, so `http://lab.local:4000` ends up at `https://lab.local:4443`. See "Web UI and HTTPS" below.
 * Run it under systemd with `EnvironmentFile=/etc/svmm.conf`.
 * Failover to a replica is manual: stop the old primary first, then promote. See link:Primary-and-replicas[Primary and replicas].
 
@@ -235,7 +281,7 @@ If a host does not appear: check `-server` includes the port, the firewall allow
 |Symptom |Likely cause
 |Cannot log in |`SVMM_ADMIN_PASSWORD` was never set; start once with it
 |UI unreachable from another machine |`LISTEN_IP` still `127.0.0.1`, or firewall
-|Redirect loop on login in production |TLS is not terminated in front of the UI (see Production notes)
+|Redirect loop on login in production |You use `WEB_TLS=proxy` and the proxy does not set `X-Forwarded-Proto: https`; or you run `WEB_TLS=true` and open the plain port through a proxy. See "Web UI and HTTPS"
 |Agent: `connection refused` / TLS error |wrong `-server`, port closed, certificate not from the server's CA, or the server name not in the server certificate; a plain (`-insecure`) agent cannot talk to a TLS server
 |Agent: `certificate is issued to X but the agent id is Y` |issue the certificate for the agent id, or set `-agent-id X`
 |Server does not start: `the agent channel needs TLS but these files cannot be read` |create the certificates (section 3), set `GRPC_TLS_*`, or `GRPC_TLS=false` for development
@@ -300,13 +346,13 @@ sudo /tmp/svmm-agent -agent-id svma-lab -server lab.local:50051 \
 
 A second machine (or `svmm-fake-agent`) is one more `dev-pki.sh` certificate (`scripts/dev-pki.sh ~/svmm-test/pki lab.local svma-other` adds it to the same CA) and the same flags with its own `-agent-id`.
 
-*6. The web UI and the API.* In production the UI redirects plain HTTP to HTTPS and expects a TLS proxy in front of it (which sets `X-Forwarded-Proto: https`). Without a proxy, use the machine itself (`http://localhost:4000`, which is exempt, for example through `ssh -L 4000:localhost:4000 lab.local`) or send the header when testing the API:
+*6. The web UI and the API.* The server serves HTTPS itself (`WEB_TLS=true`, the default): open `https://lab.local:4443`, and `http://lab.local:4000` redirects there. The certificate of step 2 is for `lab.local`, so import `ca.crt` in the browser (or use `curl --cacert`). To run the lab without TLS, set `WEB_TLS=false` (see "Web UI and HTTPS"). An API token for admin (the UI's "API tokens" page does the same):
 
 ....
 # an API token for admin (the UI's "API tokens" page does the same)
 cd ~/svmm-test && ~/workspace/svmm/_build/prod/rel/svmm/bin/svmm rpc \
   'IO.puts(elem(Svmm.Auth.Tokens.create("admin", %{name: "lab", role: "admin"}), 1))'
-curl -H "Authorization: Bearer $TOKEN" -H "X-Forwarded-Proto: https" http://lab.local:4000/api/v1/hosts
+curl --cacert ~/svmm-test/pki/ca.crt -H "Authorization: Bearer $TOKEN" https://lab.local:4443/api/v1/hosts
 ....
 
 *7. Try it without touching your own VMs.* Create objects with a clear prefix (`svmm-test-*`): a directory pool (`POST /connections/svma-lab/pools`), an isolated network, then a VM on them. The cleanup is the delete calls of the REST API, or the *Delete* buttons.

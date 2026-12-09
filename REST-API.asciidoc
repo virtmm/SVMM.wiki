@@ -11,7 +11,8 @@ Send `Authorization: Bearer svmm_<id>_<secret>`.
 . Give it a name, a role and an expiry (default 90 days, empty = never). *Copy the secret now*: it is shown once and only a hash is stored.
 
 ....
-export SVMM=http://server:4000
+export SVMM=https://server:4443          # http://server:4000 only redirects (and with WEB_TLS=false is the server itself)
+export CURL_CA_BUNDLE=/path/to/ca.crt   # only when the certificate is from your own CA
 export TOKEN=svmm_0123456789abcdef_...
 curl -s -H "Authorization: Bearer $TOKEN" $SVMM/api/v1/me
 ....
