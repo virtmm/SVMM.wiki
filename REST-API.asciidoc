@@ -84,6 +84,18 @@ While `status` is `pending`, a long operation (cloning or copying a volume, crea
 
 `GET /api/v1/server` (admin) returns what the Server page shows: `server` (nodes with role, connected and registered agents, EKV and gRPC health, uptime, version), `counts` (clusters, hosts, connections, VMs by state) and `topology` totals. `GET /api/v1/hosts/:uuid` includes the host's `capabilities` (hypervisor, libvirt version, supported disk formats and devices).
 
+=== What the agents report
+
+`GET /api/v1/vms/<agent>/<uuid>` returns, besides the XML and devices:
+
+* `settings`: the VM's settings read from its XML: `arch`, `machine`, `memory` (`max_kib`, `current_kib`, `hugepages`), `vcpus` (`count`, `max`, `sockets`, `cores`, `threads`), `cpu`, `firmware`, `boot` (`order`, `menu`), `tpm`, `watchdog`, `vsock`, `memballoon`, `iothreads`, `cputune`, `numatune`, `clock`, `features` and `events`. Whatever the XML does not say is empty, 0 or null.
+* `inactive_xml` and `pending_changes`: when a running VM's saved definition differs from what runs, the list of settings a restart will change, `[{"key": "vcpus", "label": "vCPUs", "live": "1 of 2", "saved": "4"}]`.
+* `snapshots`: `[{"name", "parent", "description", "state", "created_at", "current", "kind": "internal"|"external", "memory"}]`.
+
+Every VM (list and detail) also has `autostart` and `persistent` (`null` when the agent did not say, not `false`), `max_memory_bytes`, `current_memory_bytes`, `online_vcpus` and `max_vcpus` (`null` when unknown) and `snapshot_count`.
+
+`GET /api/v1/hosts/<uuid>` has, in each connection's `resources`: `topology` (`sockets`, `cores_per_socket`, `threads_per_core`, `cpu_mhz`, `memory_bytes`, `numa_cells` with `cpus`, `memory_bytes`, `free_bytes`, `hugepages` and `distances`, and `hugepages` as `[{"size_kib", "total", "free"}]`), `devices` with `assignable` (`false` for a device the host uses, with `assignable_reason`; `null` when unknown), and each network's `dhcp_start`, `dhcp_end`, `domain`, `ipv6_address`, `static_hosts` and `leases`. `goodbye` (on the host and on each connection) is `{"reason": "reboot" | "poweroff" | "maintenance" | "agent_restart", "message", "expected_seconds", "at"}` while an agent has announced it is leaving, otherwise `null`.
+
 === Examples
 
 ....
