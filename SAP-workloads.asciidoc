@@ -1,0 +1,132 @@
+= SAP workloads: host metrics with vhostmd
+
+SAP supports its software in a KVM guest only when the guest can read metrics about the host it runs on (CPU, memory and so on), because the host is invisible from inside. The tool for this is *vhostmd*, the _virtualization host metrics daemon_. This page says what it needs on the host and in the guest, which operating systems have it, and how SVMM adds the channel to a VM.
+
+____
+*What is checked and what is not.* The facts about vhostmd below were read from its source and from the packages of the distributions named, on 2026-12-10. SAP's own requirements are in SAP Notes that need an S-user to read; they were *not* read for this page. Check the current notes for your SAP product and operating system before you rely on this for a supported system. Nothing here has been run end to end with an SAP host agent yet.
+____
+
+== 1. How it works
+
+[cols=",",options="header",]
+|===
+|Part |What it does
+|`vhostmd` (host) |A daemon that runs commands every few seconds (`update_period`, 5 s by default) and publishes their output as an XML document of host and VM metrics.
+|Transport _virtio_ |A virtio-serial channel named `org.github.vhostmd.1` into each VM. libvirt makes a UNIX socket for it on the host and the guest sees `/dev/virtio-ports/org.github.vhostmd.1`. The guest asks with `GET /metrics/XML` and gets the document.
+|Transport _vbd_ |A small read-only disk (`/dev/shm/vhostmd0`, 256 KiB by default) attached to the VM. The guest reads the metrics from it as a block device.
+|`vm-dump-metrics` (guest) |A small program that reads the metrics through either transport and prints them: `-i` (`--virtio`) the channel, `-b` (`--vbd`) the disk, `-x` (`--xenstore`) Xen's store, `-d FILE` to write to a file. Without an option it tries them in that order.
+|===
+
+SAP's rule, as the TODO of this project records it: the libvirt XML must give the VM a communication channel to vhostmd, preferably the *virtio-serial UNIX channel*, or else a *read-only shared-memory virtual disk*. SVMM builds the channel; the disk is not built by SVMM.
+
+== 2. What the host needs
+
+* A KVM host managed through libvirt (a *system* connection; the channel directory below belongs to the system libvirt).
+* The packages `vhostmd` (daemon, `/etc/vhostmd/vhostmd.conf`, `vhostmd.service`) and `libvirt` with `virsh`, which the sample metrics call.
+* The service running: `vhostmd.service` starts after `libvirtd.service`.
+* *The virtio transport switched on and pointing at libvirt's channel directory.* This is where installations go wrong, see below.
+
+=== 2.1 Which operating systems have it
+
+[cols=",,",options="header",]
+|===
+|Operating system |vhostmd and vm-dump-metrics |How it was checked
+|openSUSE Leap 16.1 |`vhostmd` 1.2 and `vm-dump-metrics` 1.2 in the standard repository (`repo-oss`) |Package list and contents read on the lab host
+|SUSE Linux Enterprise Server (and for SAP) |Expected: vhostmd comes from SUSE (its original authors) and Leap shares the sources. Confirm with `zypper search vhostmd` on your version |Not checked
+|CentOS Stream 8, 9, 10 |Source package `vhostmd` 1.2 exists |Package repository read. Whether the binary package is in your RHEL channels (for SAP Solutions or not) was *not* checked
+|Red Hat Enterprise Linux 8, 9, 10 |As CentOS Stream above, to be confirmed against your subscription |Not checked
+|Fedora |No current package (the last build was for Fedora 14) |Package repository read
+|Debian |Not in the archive |Package index read
+|Ubuntu |Not found in the archive |Package search
+|===
+
+Where there is no package, vhostmd builds from source (`github.com/vhostmd/vhostmd`, version 1.2 is the newest tag, LGPL-2.1, autotools; it needs `libvirt-devel` and `libxml2-devel`). The package splits into two: the *host* needs `vhostmd`, the *guest* needs only `vm-dump-metrics`.
+
+The spec file in the upstream repository lists `x86_64` and `i386`; other architectures were not checked.
+
+=== 2.2 Set it up
+
+On openSUSE or SLES:
+
+....
+sudo zypper install vhostmd
+....
+
+Edit `/etc/vhostmd/vhostmd.conf`. Two things are not right out of the box for SVMM:
+
+. *Only the disk transport is on.* In the SUSE package `<transport>virtio</transport>` is commented out. Remove the comment marks; keep `<transport>vbd</transport>` if you want the disk as well.
+. *The channel directory must be where libvirt makes the sockets.* vhostmd looks in `<channel_path>` for one directory per running VM, named `<id>-<name>` or `domain-<id>-<name>`, and opens `org.github.vhostmd.1` in it. libvirt has moved that place:
++
+[cols=",",options="header",]
+|===
+|libvirt |Socket directory (`channel_path`)
+|Recent (12.x on Leap 16.1) |`/var/run/libvirt/qemu/channel` (the SUSE default in the file)
+|Older |`/var/lib/libvirt/qemu/channel/target` (vhostmd's built-in default when the file does not set it)
+|===
++
+Look at a running VM to see which you have: `ls /var/run/libvirt/qemu/channel /var/lib/libvirt/qemu/channel/target`. A wrong path gives no error: vhostmd simply finds no VM and the guest gets nothing.
+
+....
+sudo systemctl enable --now vhostmd
+sudo systemctl status vhostmd
+....
+
+The sample metrics in the file call `virsh`, `rpm`, `free`, `vmstat` and a few other tools by name, so the daemon's `<path>` must reach them (the SUSE default does). Some of the upstream samples are for Xen (`xm`, `xentop`) and report nothing on KVM; the SUSE file has KVM-aware versions.
+
+SVMM does *not* install or configure vhostmd. Whether it runs is not reported yet; see the open items at the end.
+
+== 3. What the guest needs
+
+* The guest operating system must be one SAP supports on KVM.
+* `vm-dump-metrics` installed (on SUSE: the package of that name).
+* The channel present: the VM was defined with it (section 4) and started after that. `ls /dev/virtio-ports/` shows `org.github.vhostmd.1`.
+
+To test from inside the guest, as root:
+
+....
+vm-dump-metrics -i
+....
+
+It prints an XML document with the host's metrics (`HostName`, `TotalPhyCPUs`, `TotalPhyMem`, ...) and, per VM, `TotalCPUTime`. An empty answer or a timeout means vhostmd on the host does not see the channel (check the directory above and `journalctl -u vhostmd`).
+
+SAP's host agent reads the same data; its own configuration is described in SAP's notes and was not tested here.
+
+== 4. How SVMM adds the channel
+
+A VM that SVMM builds gets the channel when its spec asks for it: `tuning.vhostmd = true` in the create command (see `svmm-proto`, `VmSpec.Tuning`). The agent adds to the domain XML:
+
+....
+<channel type='unix'>
+  <source mode='bind'/>
+  <target type='virtio' name='org.github.vhostmd.1'/>
+</channel>
+....
+
+libvirt chooses the socket path (`mode='bind'` without a path), which is why `channel_path` above must match its layout. The channel is added next to the guest-agent channel; it is allowed on a session connection too, but vhostmd only serves the system one.
+
+A VM defined from raw XML gets exactly the XML you wrote. Add the channel above yourself. The agent has a check, `domainxml.HasVhostmd`, to tell whether a definition has it; reporting that to the server is still open.
+
+The rest of what an SAP VM needs (pinning, NUMA, huge pages, no balloon) is in the same `VmSpec.Tuning`:
+
+[cols=",",options="header",]
+|===
+|Setting |Domain XML
+|`sockets`, `cores`, `threads` |`<cpu><topology .../></cpu>`; the product must equal the vCPUs
+|`vcpu_pins`, `emulator_cpus`, `iothreads`, `iothread_pins` |`<cputune><vcpupin/><emulatorpin/><iothreadpin/></cputune>`, `<iothreads>`
+|`numa_cells` (with `host_node`) |`<cpu><numa><cell/></numa></cpu>` and, for a bound cell, `<numatune>` with strict memory placement
+|`hugepage_kib` (2048 or 1048576) |`<memoryBacking><hugepages><page size=.. unit='KiB'/></hugepages><nosharepages/>`; memory must be a whole number of pages
+|`locked_memory` |`<locked/>` and a `<memtune><hard_limit>` of the guest's memory plus 1 GiB
+|`no_balloon` |`<memballoon model='none'/>`
+|`cpu_cache_passthrough` |`<cpu><cache mode='passthrough'/></cpu>` (KVM hosts only)
+|`vhostmd` |the channel above
+|===
+
+The agent checks these against the host before it makes the disk: a CPU or NUMA node the host does not have, a huge page size it does not offer, a NUMA layout that does not cover every vCPU once or whose memory does not add up, and, on a session connection, pinning, huge pages and locked memory (which need a system connection). The resulting XML for a one-node, 8 vCPU, 16 GiB guest was checked against libvirt's own schema (`virt-xml-validate`).
+
+== 5. Open
+
+* The server, the REST API and the create form do not pass `tuning` on yet; only the agent and the contract (`svmm-proto`, next release) have it.
+* The agent does not yet report whether `vhostmd` is installed and running, so the scheduler cannot keep a vhostmd VM off a host without it.
+* A VM defined from raw XML is not checked for the channel.
+* The SAP profile that sets all of this in one choice, and host checks such as IOMMU, huge pages configured and the TuneD profile, are listed in the project's `TODO.md` (section 6).
+* The disk transport (read-only shared-memory disk) is not built by SVMM.
