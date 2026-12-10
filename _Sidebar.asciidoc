@@ -6,6 +6,7 @@ link:Home[*SVMM*]
 * link:Installation-guide[Installation guide]
 * link:Primary-and-replicas[Primary and replicas]
 * link:User-guide[User guide]
+* link:Storage[Storage and shared storage]
 * link:SAP-workloads[SAP workloads (vhostmd)]
 * link:REST-API[REST API]
 

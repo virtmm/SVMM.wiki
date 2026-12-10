@@ -9,6 +9,7 @@ SVMM (Simple Virtual Machine Manager) is a control plane for libvirt hosts: a se
 * link:Primary-and-replicas[Primary and replicas]: run a primary, connect replicas, share the database, promote a replica.
 * link:User-guide[User guide]: clusters, hosts, VMs, volumes, CD-ROM, console, roles.
 * link:REST-API[REST API]: tokens, roles, examples and the audit trail.
+* link:Storage[Storage]: pools, shared storage (NFS, iSCSI), what SVMM refuses and how to prepare the storage.
 * link:SAP-workloads[SAP workloads]: host metrics with vhostmd (what it needs, which operating systems have it) and the VM tuning the agent builds.
 
 == Working on SVMM

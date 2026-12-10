@@ -36,6 +36,8 @@ ____
 
 === Hosts and storage
 
+_Shared storage (NFS, iSCSI), how SVMM stops two hosts from using one image at once, and how to prepare NFS and iSCSI are on the link:Storage[Storage] page. SAP workloads are on link:SAP-workloads[SAP workloads]._
+
 Open a host to see its connections, virtual networks and storage pools. Expand a pool and press *Volumes* to list its volumes: the list is fetched when you ask (and shown with its age, with a refresh button), because pools can be large. At most 500 volumes are listed. *Delete* removes a volume, unless a VM uses it. *New volume* creates a raw or qcow2 volume; *Resize or clone* on a volume grows it (a volume only grows; one a running VM uses is grown live) or copies it, optionally converting the format (a clone is refused while a running VM writes the source). Uploading an image is not available yet.
 
 On a system connection you can also create a storage pool (a directory, or an NFS share), and start, stop, refresh, set autostart on or delete a pool from its details. Deleting is refused while a VM has a disk in the pool; *Delete with volumes* removes its volumes first.

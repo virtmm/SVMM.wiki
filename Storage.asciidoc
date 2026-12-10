@@ -1,0 +1,104 @@
+= Storage: pools, shared storage, NFS and iSCSI
+
+This page says what SVMM does with storage today, what you have to prepare on the storage and on the hosts yourself (SVMM has no screen for that yet), and what is not built.
+
+____
+*What is tested.* The pool, volume and disk code is tested with mocks and, for directory pools, on a real libvirt host. *NFS and iSCSI have not been tried against real storage*; the setup advice below comes from how libvirt and the NFS server behave and must be confirmed on your storage before you depend on it. Treat every statement marked _untested_ that way.
+____
+
+== 1. Pools and volumes
+
+SVMM shows the libvirt storage pools of each host connection, and the volumes of a pool when you ask for them (the list is fetched on demand and shown with its age). On a *system* connection it can:
+
+* create a pool: a *directory* or an *NFS* share (`netfs`), started and set to autostart or not;
+* start, stop, refresh and delete a pool (refused while a VM has a disk in it);
+* create, resize (grow), clone (with format conversion) and delete a volume;
+* add, edit and detach VM disks from a volume, an image path or a new image.
+
+Other pool types (LVM, iSCSI, Ceph, ZFS, disk) are shown when the host already has them, but SVMM cannot create them yet.
+
+REST examples (token with the `power_user` role; `AGENT` is the connection, for example `svma-kvm1`):
+
+....
+# an NFS pool mounted at /mnt/images, started and mounted at boot
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"images","type":"netfs","source_host":"nas.example.com",
+       "source_dir":"/export/images","target_path":"/mnt/images",
+       "start":true,"autostart":true}' \
+  https://svmm.example.com:4443/api/v1/connections/AGENT/pools
+....
+
+== 2. Shared storage
+
+A pool is *shared* when its data is the same on every host that defines it: `netfs` (NFS), `iscsi`, `iscsi-direct`, `rbd`, `gluster` and `sheepdog`. A directory, LVM or ZFS pool is local to its host.
+
+Two pools are the same storage when their *type and source* are the same (`nas.example.com:/export/images`; the case of the host name and a trailing slash do not matter). Hosts may name the pool differently and mount it at different paths: SVMM finds a volume on each host as the pool's target path plus the volume's name. The cluster page lists the pools of the hosts side by side and flags a pool that is missing or different on a host, inactive or nearly full.
+
+=== 2.1 What SVMM refuses
+
+The agent on a host only knows the VMs of its own host. On shared storage a VM of *another* host may use the same image, so the server checks, for the UI and the REST API alike:
+
+[cols=",",options="header",]
+|===
+|Request |Refused when
+|Delete a volume |a VM of another host has it as a disk. The answer names the VM and its connection
+|Add a disk from a volume |the new disk is writable and any other VM uses the volume; or the new disk is read-only or shareable and another VM writes to it
+|===
+
+Read-only and shareable disks, and CD-ROMs, may be used by many VMs at once, so one install ISO on an NFS export can serve the whole cluster. REST answers `409` (`invalid_state`) with the sentence; the UI shows it as a message.
+
+Not covered: attaching by a bare image `path` (only a pool and a volume name are resolved), and a VM that is defined outside SVMM and not yet reported.
+
+== 3. NFS
+
+=== 3.1 What you prepare (SVMM does not do this)
+
+On the NFS server:
+
+* Export a directory for the hosts, for example `/export/images`, to *every* host that should see it. libvirt needs to create files in it.
+* _Untested:_ libvirt runs as root on the host and changes the owner of an image to the QEMU user when it starts a VM. With the default `root_squash` the server turns root into an unprivileged user and these changes fail. The usual way is to export to the hosts with `no_root_squash` (restrict the export to the hosts' addresses) and `rw,sync`. If your policy forbids that, plan for the image owner and permissions to be right already and test a VM start.
+* Use NFS version 4 where you can: one TCP port (2049) to open, no `rpcbind` and `mountd` ports.
+
+On every host:
+
+* The NFS client packages (`nfs-client` on SUSE, `nfs-utils` on RHEL) and a route to the server; the firewall must allow outgoing 2049/tcp.
+* _Untested:_ with SELinux enforcing, QEMU may not read files on NFS until the boolean `virt_use_nfs` is on (`setsebool -P virt_use_nfs 1`). On a system without SELinux this does not apply.
+* The mount point's parent exists; libvirt creates the target directory and mounts the share when the pool starts.
+
+=== 3.2 What to check
+
+. Create the pool from the REST example above on *each* host, with the same `source_host` and `source_dir`. The target path may differ.
+. Open the cluster page: the pool should show on every host with the same source, active, and with its free space.
+. Create a small volume in the pool from one host and refresh the pool on another: the volume appears on both.
+. Start a VM from an image in the pool on one host, then try to delete the volume from another host's connection: SVMM refuses and names the VM.
+
+=== 3.3 Known problems
+
+* A hung NFS server blocks reads and writes of the mount without an error. The agent does not yet put a time limit on pool operations, so a dead server can make a pool command wait. Planned: timeouts on pool operations (TODO section 4).
+* A volume is created in the pool's default format; for a file pool this is qcow2. The default does not yet follow the pool type.
+* Moving a VM between hosts (live migration) is not built.
+
+== 4. iSCSI
+
+An iSCSI pool does not hold files. libvirt lists the *LUNs* of a target as read-only volumes; they are block devices, and libvirt cannot create, upload or delete in such a pool (the storage array does that). The consequences:
+
+* An ISO or an image cannot be uploaded to an iSCSI pool; use a file pool (directory, NFS) for those.
+* A LUN is used by a VM as a whole block device, for one VM at a time unless you run a cluster file system on it.
+* SVMM can show an iSCSI pool a host already has, but cannot create one, and cannot attach a LUN to a VM as a block disk yet (the disk code assumes image files). SAP-grade setups that need raw LUNs depend on this: TODO sections 4 and 6.
+* The host needs the iSCSI initiator (`open-iscsi` on SUSE, `iscsi-initiator-utils` on RHEL) and a login to the target; libvirt does the login when the pool starts, and the pool's target path is normally `/dev/disk/by-path`.
+
+The shared-storage checks in section 2 apply to iSCSI pools too, once block disks exist.
+
+== 5. Uploading ISOs and images
+
+_Not built._ Today an ISO or image must already be on the host (copied there, or in a pool); the create-VM form takes its path. The design:
+
+* The file goes browser → server → agent through a transfer tunnel next to the console tunnel, and is written into the pool with libvirt (so the owner and labels are right). The server stores nothing, so it does not have to run on a compute node.
+* Download from a URL first (the agent fetches it, with a checksum), since most ISOs come from a mirror.
+* Only file pools (directory, `fs`, NFS) take files; the agent checks free space and the image format, refuses a qcow2 with a backing file, and removes a partial upload.
+* It needs a new release of the wire contract (`svmm-proto` v0.4.0).
+
+== 6. Related
+
+* link:SAP-workloads[SAP workloads]: huge pages, pinning and the host metrics SAP requires.
+* `TODO.md`, section 4, for the open storage items.
