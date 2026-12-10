@@ -159,7 +159,7 @@ Pin the server and the agent to the *same release tag* of svmm-proto in the end;
 === Known gaps (see `TODO.md` for the full list)
 
 * *Security:* mutual TLS works with hand-made certificates (`SVMM/scripts/dev-pki.sh`); missing: `svmm pki`, `svmm-agent enroll`, renewal and revocation, and binding the console tunnel to the certificate identity. Replica security (separate fencing key, an allowlist of replica nodes, TLS for Erlang distribution) is not built.
-* *Real libvirt:* most libvirt-backed commands (volumes, disks, networks, snapshots, VM settings, tuning) are covered by mocks and by the fake agent; directory pools, VM lifecycle and the console were tried on a real host. NFS, iSCSI and snapshots on a real VM were not.
+* *Real libvirt:* most libvirt-backed commands (volumes, disks, networks, snapshots, VM settings, tuning) are covered by mocks and by the fake agent; directory pools, VM lifecycle and the console were tried on a real host. Creating a VM and taking snapshots (external and internal, session connection) were tried on 2026-12-10; revert and delete of snapshots, NFS and iSCSI were not.
 * *Storage:* upload of ISOs and images, iSCSI pools and block disks, default volume format by pool type, and timeouts on pool operations are open (see the Storage page).
 * *Workloads and failover:* the workload store, the reconciler that restarts VMs, host cordon and drain, VM migration and automatic use of fencing are open. Failover of the server itself is manual (active/passive).
 * *SAP:* the agent builds pinning, NUMA, huge pages and the vhostmd channel (`VmSpec.Tuning`); the server, REST and the create form do not pass them on yet, and the SAP profile and the placement rules are open (see the SAP workloads page).
