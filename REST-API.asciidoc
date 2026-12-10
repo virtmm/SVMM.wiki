@@ -92,7 +92,10 @@ While `status` is `pending`, a long operation (cloning or copying a volume, crea
 * `inactive_xml` and `pending_changes`: when a running VM's saved definition differs from what runs, the list of settings a restart will change, `[{"key": "vcpus", "label": "vCPUs", "live": "1 of 2", "saved": "4"}]`.
 * `snapshots`: `[{"name", "parent", "description", "state", "created_at", "current", "kind": "internal"|"external", "memory"}]`.
 
-Every VM (list and detail) also has `autostart` and `persistent` (`null` when the agent did not say, not `false`), `max_memory_bytes`, `current_memory_bytes`, `online_vcpus` and `max_vcpus` (`null` when unknown) and `snapshot_count`.
+Snapshots are taken with `POST /vms/<agent>/<uuid>/snapshots`, reverted with `POST .../snapshots/<name>/revert` and deleted with `DELETE .../snapshots/<name>`; `PUT .../autostart` sets autostart and `POST .../undefine` removes the VM's definition from libvirt (disks stay, SVMM forgets the VM; it needs a shut-off VM unless `require_shutoff` is false). A request the VM or its host cannot do now fails at once with 409 `invalid_state` and the reason (for example the host cannot snapshot, a memory snapshot of a VM that is not running, an internal snapshot of a VM with a non-qcow2 disk, an external snapshot to revert or delete); an unknown snapshot or a bad value is 422. `DELETE /vms/<agent>/<uuid>` is refused with 409 while the VM has snapshots. Hosts carry `cpu_vendor` (empty when the agent did not report it).
+
+Every VM (list and detail) also has `autostart`
+ and `persistent` (`null` when the agent did not say, not `false`), `max_memory_bytes`, `current_memory_bytes`, `online_vcpus` and `max_vcpus` (`null` when unknown) and `snapshot_count`.
 
 `GET /api/v1/hosts/<uuid>` has, in each connection's `resources`: `topology` (`sockets`, `cores_per_socket`, `threads_per_core`, `cpu_mhz`, `memory_bytes`, `numa_cells` with `cpus`, `memory_bytes`, `free_bytes`, `hugepages` and `distances`, and `hugepages` as `[{"size_kib", "total", "free"}]`), `devices` with `assignable` (`false` for a device the host uses, with `assignable_reason`; `null` when unknown), and each network's `dhcp_start`, `dhcp_end`, `domain`, `ipv6_address`, `static_hosts` and `leases`. `goodbye` (on the host and on each connection) is `{"reason": "reboot" | "poweroff" | "maintenance" | "agent_restart", "message", "expected_seconds", "at"}` while an agent has announced it is leaving, otherwise `null`.
 
@@ -161,6 +164,14 @@ curl -s -X PATCH ... -d '{"cache":"none","readonly":false}' $D/disks/vdb        
 curl -s -X DELETE ... -d '{"delete_image":true}' $D/disks/vdb                                  # detach
 curl -s -X POST ... -d '{"source_dir":"/srv/data","target":"data","readonly":false}' $D/filesystems  # shut-off VM
 curl -s -X DELETE ... $D/filesystems/data
+
+# Snapshots, autostart and undefine (power_user, each answers 202 with the command)
+curl -s -X POST ... -d '{"name":"before-upgrade","description":"","kind":"internal","memory":true,"quiesce":false}' $D/snapshots
+curl -s -X POST ... -d '{"start":false,"force":false}' $D/snapshots/before-upgrade/revert     # unsaved state is lost
+curl -s -X DELETE ... -d '{"with_children":false}' $D/snapshots/before-upgrade
+curl -s -X PUT ... -d '{"autostart":true}' $D/autostart                                        # not for a transient VM
+# Removes the definition only: the disks stay on the host and SVMM forgets the VM
+curl -s -X POST ... -d '{"require_shutoff":true,"remove_nvram":false,"remove_snapshot_metadata":false}' $D/undefine
 
 # What the hosts of a cluster disagree on
 curl -s -H "Authorization: Bearer $TOKEN" $SVMM/api/v1/clusters/<id>/checks
