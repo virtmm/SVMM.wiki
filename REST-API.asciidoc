@@ -155,6 +155,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
   -d '{"name":"data.qcow2","format":"qcow2","capacity_bytes":10737418240}' $B          # create
 curl -s -X POST ... -d '{"capacity_bytes":21474836480}' $B/data.qcow2/resize                # grow only
 curl -s -X POST ... -d '{"clone_to":"copy.raw","format":"raw"}' $B/data.qcow2/clone         # clone and convert
+curl -s -X POST ... -d '{"url":"https://mirror.example/a.iso","sha256":"<64 hex>","format":"iso"}' $B/a.iso/download   # fetch an image (admin only)
 
 # Disks and shared directories of a VM
 D=$SVMM/api/v1/vms/<agent_id>/<uuid>

@@ -91,12 +91,26 @@ The shared-storage checks in section 2 apply to iSCSI pools too, once block disk
 
 == 5. Uploading ISOs and images
 
-_Not built._ Today an ISO or image must already be on the host (copied there, or in a pool); the create-VM form takes its path. The design:
+_Download from a URL is built; upload from the browser is not._ An administrator can have the agent fetch an ISO or a qcow2 into a directory, `fs` or NFS pool:
 
-* The file goes browser → server → agent through a transfer tunnel next to the console tunnel, and is written into the pool with libvirt (so the owner and labels are right). The server stores nothing, so it does not have to run on a compute node.
-* Download from a URL first (the agent fetches it, with a checksum), since most ISOs come from a mirror.
-* Only file pools (directory, `fs`, NFS) take files; the agent checks free space and the image format, refuses a qcow2 with a backing file, and removes a partial upload.
-* It needs a new release of the wire contract (`svmm-proto` v0.4.0).
+[source,sh]
+----
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"url":"https://mirror.example/debian.iso","sha256":"<64 hex digits>","format":"iso"}' \
+  $SVMM/api/v1/connections/<agent_id>/pools/default/volumes/debian.iso/download
+----
+
+`format` is `qcow2`, `raw` or `iso`; `max_bytes` is optional. The call answers 202; follow the progress in `GET /commands` or on the host page. The agent needs `qemu-img` (package `qemu-img`) and refuses without it. In the web UI, open the host page, the storage pools card, and *Download an ISO or an image*: choose the pool from the list of pools that keep files (each shows its type, whether it is local or shared, its path and its free space), the kind of file, the address, the name of the volume and the SHA-256. Only administrators see it. SVMM does not give a pool a purpose: libvirt does not enforce one, so the names you gave your pools (ISOs, images, drives) are only names, and any kind of file can go in any pool that keeps files. Only the technical limit applies (a pool of logical volumes or iSCSI cannot take a file). The pools table says for each pool whether it is *local* or *shared*. On a shared pool (NFS) the file is seen by every host that mounts it, so download it once, from one host.
+
+Images are untrusted input, so the agent is strict (architecture section 21.30):
+
+* Only `https`, with a SHA-256 you must give. It never connects to a private, loopback or link-local address, even through a redirect, so it cannot be used to reach the host's own network.
+* The file is written under a temporary name and gets its name only after the checks; a failed download leaves nothing.
+* It stops at `max_bytes` (at most 64 GiB) and at the free space of the pool.
+* `qemu-img info` must show the declared format. A qcow2 with a backing file or an external data file is refused (it could read any file of the host), and so is a file that says raw but is a qcow2.
+* Only administrators can do it, and it is recorded in the audit trail.
+
+Still to come: uploading a file from the browser (a tunnel like the console's, with the same checks), and the same check for images that are copied into a pool by hand.
 
 == 6. Related
 
