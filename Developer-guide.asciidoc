@@ -70,7 +70,7 @@ Each repository has a GitHub Actions workflow (`.github/workflows/ci.yml`) that 
 [cols=",,",options="header",]
 |===
 |Repository |What runs |Things the runner needs
-|`svmm-proto` |`make check` (generated code is current), `go vet` and `go test`, `mix test` of the Elixir package |`protoc` *pinned to 36.2* (the generated headers record the protoc version, so a newer one makes `make check` fail until everything is regenerated), the Go and Elixir generator plugins at the versions in the workflow
+|`svmm-proto` |`make check` (generated code is current), `go vet` and `go test`, `mix test` of the Elixir package |`protoc` *pinned to 37.0* (the generated headers record the protoc version, so a newer one makes `make check` fail until everything is regenerated), the Go and Elixir generator plugins at the versions in the workflow
 |`svmm-agent` |`make lint` (gofmt must list nothing, `go vet`) and `make test` (`go test -race -cover`) |`libvirt-dev` and `pkg-config`: the libvirt bindings are cgo
 |`SVMM` |`mix format --check-formatted`, then `mix precommit` (warnings as errors, format, every app's tests) |Elixir 1.20 and OTP 29; `epmd -daemon` first, because the cluster test starts a second Erlang node and `Node.start/2` does not start `epmd` (a developer machine has it running, a fresh runner does not)
 |===
@@ -99,7 +99,7 @@ go list -m -u all | grep '\['                                      # in svmm-age
 mix hex.outdated && mix deps.audit                                 # in SVMM; deps.audit lists advisories
 ....
 
-Update the storage layer (`ekv`, `durable_server`) on its own and test it first. An advisory for a package the server runs (for example `phoenix_live_view`) is updated at once; the `hex_core` advisories come in through the dev-only `sbom` tool and are not part of a release. protoc stays pinned until the generated code is regenerated on purpose.
+Update the storage layer (`ekv`, `durable_server`) on its own and test it first. An advisory for a package the server runs (for example `phoenix_live_view`) is updated at once; the `hex_core` advisories come in through the dev-only `sbom` tool and are not part of a release. protoc stays pinned (now 37.0) until the generated code is regenerated on purpose.
 
 === How a command travels
 

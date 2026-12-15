@@ -46,7 +46,7 @@ On a system connection you can also create a storage pool (a directory, or an NF
 
 *VMs → Create VM* has two tabs that describe the same thing:
 
-* *Options*: name, memory, CPUs, firmware (BIOS/UEFI), a disk (new qcow2/raw, an existing image, or none), a boot source (ISO on the host, PXE or none), network, VNC and serial console, and the host (or _Automatic_: the scheduler picks the host with room).
+* *Options*: name, memory, CPUs, firmware (BIOS/UEFI), a disk (new qcow2/raw, an existing image, or none), a boot source (ISO on the host, PXE or none), network, VNC and serial console, and the host (or _Automatic_: the scheduler picks the host with room). The *Tuning* section (closed by default) is for SAP and other pinned workloads: vCPU topology, vCPU and emulator pins, I/O threads, huge pages, locked memory, no balloon, host cache topology and the vhostmd channel. Pinning, huge pages and locked memory need a host with a system libvirt connection, and the vhostmd channel a host whose vhostmd works (see the page SAP workloads). NUMA cells and a fixed VM UUID are set through the REST API. The *XML* tab does not carry the tuning.
 * *XML*: the libvirt domain XML. Editing either tab updates the other. Once you hand-edit the XML the form becomes read-only (an _unlock_ dialog explains that changing the form regenerates the XML from the options and drops your manual edits).
 
 VNC must listen on `127.0.0.1` (the template does this): the console only relays loopback or unix-socket displays, and SVMM refuses a definition that exposes VNC to the network.
