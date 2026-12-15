@@ -73,7 +73,7 @@ On a host page, *Topology* shows its sockets, cores, threads, memory, NUMA cells
 
 === Cluster checks
 
-Click a cluster name in *Clusters* to see what its hosts disagree on: a virtual network or a storage pool that is missing on some hosts, defined differently, inactive or nearly full, and a host bridge that is down. The same list is `GET /api/v1/clusters/<id>/checks`. Cluster checks compare what the agents reported, so they are as current as the last report.
+Click a cluster name in *Clusters*. The page starts with its *hosts* (state, VMs, CPUs, memory, vhostmd); the VM count links to the VM list narrowed to that cluster, the count of a host to the VMs of that host. The lists keep their filters in the address, so such a link, the back button and a bookmark show the same view, and a chip (_Cluster: name ×_) shows what a list is narrowed to and removes it. An administrator can use *Move to Default* on a host: after a confirmation that says how many managed VMs it has, the host goes to the Default cluster, its VMs stay on it and stay visible, but the cluster checks and automatic placement no longer apply to it. Below the hosts you see what the hosts disagree on: a virtual network or a storage pool that is missing on some hosts, defined differently, inactive or nearly full, and a host bridge that is down. The same list is `GET /api/v1/clusters/<id>/checks`. Cluster checks compare what the agents reported, so they are as current as the last report.
 
 === Importing a host adopts its VMs
 

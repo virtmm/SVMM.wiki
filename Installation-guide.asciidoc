@@ -235,7 +235,7 @@ WantedBy=multi-user.target
 
 ==== Try it without libvirt
 
-`bin/svmm-fake-agent` reports a made-up machine so you can explore the UI:
+`bin/svmm-fake-agent` pretends to be a healthy KVM host (a built-in copy of a real one, so several of them agree and a cluster of them shows no errors) so you can explore the UI; a host with a problem is only made on request with `-odd` (`cpu`, `arch`, `libvirt`, `vhostmd`, and storage and network differences such as `pool-full` or `net-missing`):
 
 ....
 bin/svmm-fake-agent -server <server>:50051 -insecure -host-uuid host-1 -hostname kvm1 -vms 5
