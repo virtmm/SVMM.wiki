@@ -56,11 +56,13 @@ Not covered: attaching by a bare image `path` (only a pool and a volume name are
 On the NFS server:
 
 * Export a directory for the hosts, for example `/export/images`, to *every* host that should see it. libvirt needs to create files in it.
-* _Untested:_ libvirt runs as root on the host and changes the owner of an image to the QEMU user when it starts a VM. With the default `root_squash` the server turns root into an unprivileged user and these changes fail. The usual way is to export to the hosts with `no_root_squash` (restrict the export to the hosts' addresses) and `rw,sync`. If your policy forbids that, plan for the image owner and permissions to be right already and test a VM start.
-* Use NFS version 4 where you can: one TCP port (2049) to open, no `rpcbind` and `mountd` ports.
+* libvirt runs as root on the host and changes the owner of an image to the QEMU user when it starts a VM. With `root_squash` the server turns root into an unprivileged user and this fails. Tried on a Synology NAS (2026-12-16): with root squashed nothing worked; with `no_root_squash` root could write but the QEMU user (uid 107, unknown to the NAS) was refused by the share's ACL, so the VM did not start; with *Map all users to admin* (restricted to the lab host's address) a VM with a qcow2 on the share started and ran. On a plain Linux NFS server `no_root_squash` plus a directory the QEMU user may use is the usual answer. Restrict the export to the hosts' addresses whichever you choose.
+* Use *NFSv3* when the server maps user names (NFSv4 id mapping): the Synology refused `chown` to uid 107 over NFSv4.0 ("Invalid argument") and worked over v3. Set the version in the pool (`nfs_version` in REST, *NFS version* in the form); the mount otherwise negotiates, and on that NAS NFSv4.1 and 4.2 were refused (only 4.0 and 3 answered).
+* NFSv4 needs one TCP port (2049); NFSv3 also needs `rpcbind` and `mountd` (the mount helper finds them). Try v4 first and fall back to v3 as above.
 
 On every host:
 
+* Use the server's IPv4 address in the pool when its name also resolves to IPv6: the mount helper failed with "incorrect mount option" on an IPv6 address with a scope id.
 * The NFS client packages (`nfs-client` on SUSE, `nfs-utils` on RHEL) and a route to the server; the firewall must allow outgoing 2049/tcp.
 * _Untested:_ with SELinux enforcing, QEMU may not read files on NFS until the boolean `virt_use_nfs` is on (`setsebool -P virt_use_nfs 1`). On a system without SELinux this does not apply.
 * The mount point's parent exists; libvirt creates the target directory and mounts the share when the pool starts.
@@ -75,6 +77,7 @@ On every host:
 === 3.3 Known problems
 
 * A hung NFS server blocks reads and writes of the mount without an error. The agent does not yet put a time limit on pool operations, so a dead server can make a pool command wait. Planned: timeouts on pool operations (TODO section 4).
+* The pool form and `create_pool` take the NFS version and the owner, group and mode of the target directory (proto v0.6.0). libvirt refuses a second pool with the same NFS source on a host, so one export is one pool per host.
 * A volume is created in the pool's default format; for a file pool this is qcow2. The default does not yet follow the pool type.
 * Moving a VM between hosts (live migration) is not built.
 
