@@ -133,7 +133,7 @@ _Tried on the lab (openSUSE Leap 16.1, 2026-12-15):_ the report read the install
 
 === 4.2 Asking for it
 
-The create form (*Tuning* section) and `POST /api/v1/vms` take the same settings. NUMA cells are REST only. Pinning, huge pages and locked memory need a system connection: the scheduler only uses a system connection for such a VM, and says so when a host has none.
+The create form (*Tuning* section) and `POST /api/v1/vms` take the same settings. NUMA cells are REST only on the create form; the *Edit* form of an existing VM (*Settings*, *Tuning*) and `PATCH /api/v1/vms/<agent>/<uuid>/settings` change all of the tuning later, NUMA cells included, and apply it at the next start. Pinning, huge pages and locked memory need a system connection: the scheduler only uses a system connection for such a VM, and says so when a host has none.
 
 ....
 curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
