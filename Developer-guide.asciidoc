@@ -56,7 +56,7 @@ Primary/replica experiments: `SVMM/scripts/PRIMARY.sh`, `REPLICA.sh`, `REPLICA_A
 [cols=",,",options="header",]
 |===
 |Where |Command |Notes
-|`SVMM/` |`mix precommit` |compile with warnings as errors, deps.unlock --unused, format, all tests. Must exit 0
+|`SVMM/` |`mix precommit` |compile with warnings as errors, deps.unlock --unused, format, credo, dialyzer, all tests. Must exit 0
 |`svmm-agent/` |`go test -race -cover ./...`, `make lint` |keep coverage at 80% or more; *mock libvirt and the gRPC stream* (`Conn`/`Domain` interfaces in `internal/libvirt`, `internal/fake`)
 |`svmm-proto/` |`make check` |fails if the generated code is stale (also while changes are uncommitted: commit first)
 |===
@@ -72,7 +72,7 @@ Each repository has a GitHub Actions workflow (`.github/workflows/ci.yml`) that 
 |Repository |What runs |Things the runner needs
 |`svmm-proto` |`make check` (generated code is current), `go vet` and `go test`, `mix test` of the Elixir package |`protoc` *pinned to 37.0* (the generated headers record the protoc version, so a newer one makes `make check` fail until everything is regenerated), the Go and Elixir generator plugins at the versions in the workflow
 |`svmm-agent` |`make lint` (gofmt must list nothing, `go vet`) and `make test` (`go test -race -cover`) |`libvirt-dev` and `pkg-config`: the libvirt bindings are cgo
-|`SVMM` |`mix format --check-formatted`, then `mix precommit` (warnings as errors, format, every app's tests) |Elixir 1.20 and OTP 29; `epmd -daemon` first, because the cluster test starts a second Erlang node and `Node.start/2` does not start `epmd` (a developer machine has it running, a fresh runner does not)
+|`SVMM` |`mix format --check-formatted`, then `mix precommit` (warnings as errors, format, credo, dialyzer, every app's tests) |Elixir 1.20 and OTP 29; `epmd -daemon` first, because the cluster test starts a second Erlang node and `Node.start/2` does not start `epmd` (a developer machine has it running, a fresh runner does not)
 |===
 
 Read a failed run with the GitHub CLI: `gh run list --limit 3`, then `gh run view RUN_ID --log-failed`.
