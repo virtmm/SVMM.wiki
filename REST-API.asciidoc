@@ -92,6 +92,8 @@ While `status` is `pending`, a long operation (cloning or copying a volume, crea
 * `inactive_xml` and `pending_changes`: when a running VM's saved definition differs from what runs, the list of settings a restart will change, `[{"key": "vcpus", "label": "vCPUs", "live": "1 of 2", "saved": "4"}]`.
 * `snapshots`: `[{"name", "parent", "description", "state", "created_at", "current", "kind": "internal"|"external", "memory"}]`.
 
+A VM is cloned with `POST /vms/<agent>/<uuid>/clone` (`{"name": "copy", "pool": "fast"}`, `pool` optional: a file pool of the host for the new disks; power_user). It is a full copy of a shut-off VM on the same host, with a new UUID and new MAC addresses, left shut off. The answer is 202 with the `command` and the `uuid` the clone will have; when the command is `ok` its result data has `vm_uuid`, `name`, `volumes` and `notes`. 409 `invalid_state` when the VM is not shut off, the host is offline or the name is taken on that host, 422 for a bad name; a VM the agent cannot copy (shareable, block or network disk, host device, qcow2 with a backing file) fails the command with `invalid_params` and the reason.
+
 Snapshots are taken with `POST /vms/<agent>/<uuid>/snapshots`, reverted with `POST .../snapshots/<name>/revert` and deleted with `DELETE .../snapshots/<name>`; `PUT .../autostart` sets autostart and `POST .../undefine` removes the VM's definition from libvirt (disks stay, SVMM forgets the VM; it needs a shut-off VM unless `require_shutoff` is false). A request the VM or its host cannot do now fails at once with 409 `invalid_state` and the reason (for example the host cannot snapshot, a memory snapshot of a VM that is not running, an internal snapshot of a VM with a non-qcow2 disk, an external snapshot to revert or delete); an unknown snapshot or a bad value is 422. `DELETE /vms/<agent>/<uuid>` is refused with 409 while the VM has snapshots. Hosts carry `cpu_vendor` (empty when the agent did not report it).
 
 Every VM (list and detail) also has `autostart`
@@ -167,6 +169,7 @@ curl -s -X POST ... -d '{"source_dir":"/srv/data","target":"data","readonly":fal
 curl -s -X DELETE ... $D/filesystems/data
 
 # Snapshots, autostart and undefine (power_user, each answers 202 with the command)
+curl -s -X POST ... -d '{"name":"web1-copy"}' $D/clone                                      # full copy, stays shut off
 curl -s -X POST ... -d '{"name":"before-upgrade","description":"","kind":"internal","memory":true,"quiesce":false}' $D/snapshots
 curl -s -X POST ... -d '{"start":false,"force":false}' $D/snapshots/before-upgrade/revert     # unsaved state is lost
 curl -s -X DELETE ... -d '{"with_children":false}' $D/snapshots/before-upgrade
