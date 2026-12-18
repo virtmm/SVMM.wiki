@@ -5,7 +5,7 @@ SVMM keeps its state (clusters, hosts, VM definitions, users, API tokens, audit)
 [cols=",,",options="header",]
 |===
 | |Primary |Replica
-|Runs |web UI, REST API, gRPC for agents, agent registry, command and console processes, the database as its writer |*only* Erlang clustering and the database (EKV observer), as a read-only copy. No endpoint, no PubSub, no agent processes: minimal memory and CPU
+|Runs |web UI, REST API, gRPC for agents, agent registry, command and console processes, the database as its writer |*only* Erlang clustering and the database (EKV observer), as a read-only copy. No endpoint, no PubSub, no agent processes, no scheduler, no gRPC: minimal memory and CPU
 |Listens on |`4000` (UI/API), `1139` (agents), Erlang distribution |Erlang distribution only. *No web UI, no gRPC*
 |Writes |yes |no: it receives every write from the primary
 |Count |exactly one |as many as you want
@@ -284,6 +284,18 @@ Consequences:
 * Anyone with the cookie controls the node. Without `ERLANG_COOKIE` the node uses `~/.erlang.cookie`, random per machine, so nodes on different machines will not connect until all have the same `ERLANG_COOKIE`.
 * The primary must reach a replica by its name: with several interfaces or NAT, set `NODE_NAME` on the replica.
 * `scripts/BACKUP.sh` copies the database directory (stop the node first).
+
+[[backup]]
+=== Backing up the database
+
+*Today:* stop a node, run `scripts/BACKUP.sh`, start the node again. Use a replica, so the primary keeps serving. A replica that was stopped for a short while catches up when it is started again. After more than 7 days away, the database refuses it (quarantine) and it has to be rebuilt from an empty folder.
+
+*Planned* (`TODO.md` section 11, architecture §24.3 and §24.4):
+
+* `svmm backup DIR` copies the database while the node runs (online, SQLite's backup API), on the primary or on a replica.
+* `svmm replica-status` says whether a replica has every change the primary had made when asked, or how far behind it is. `svmm backup --wait-sync` waits for that before copying.
+
+A replica is not a backup: a mistake made on the primary reaches it within seconds. Keep copies of the backup on another machine.
 
 [[server-script]]
 === Checks at boot, the release and the development script
