@@ -72,7 +72,7 @@ Each repository has a GitHub Actions workflow (`.github/workflows/ci.yml`) that 
 |Repository |What runs |Things the runner needs
 |`svmm-proto` |`make check` (generated code is current), `go vet` and `go test`, `mix test` of the Elixir package |`protoc` *pinned to 37.0* (the generated headers record the protoc version, so a newer one makes `make check` fail until everything is regenerated), the Go and Elixir generator plugins at the versions in the workflow
 |`svmm-agent` |`make lint` (gofmt must list nothing, `go vet`) and `make test` (`go test -race -cover`) |`libvirt-dev` and `pkg-config`: the libvirt bindings are cgo
-|`SVMM` |`mix format --check-formatted`, then `mix precommit` (warnings as errors, format, credo, dialyzer, every app's tests) |Elixir 1.20 and OTP 29; `epmd -daemon` first, because the cluster test starts a second Erlang node and `Node.start/2` does not start `epmd` (a developer machine has it running, a fresh runner does not)
+|`SVMM` |`mix format --check-formatted`, then `mix precommit` (warnings as errors, format, credo, dialyzer, every app's tests) |Elixir 1.20.5 and OTP 28.5 (the versions of the OBS packages); `epmd -daemon` first, because the cluster test starts a second Erlang node and `Node.start/2` does not start `epmd` (a developer machine has it running, a fresh runner does not)
 |===
 
 Read a failed run with the GitHub CLI: `gh run list --limit 3`, then `gh run view RUN_ID --log-failed`.
