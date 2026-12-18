@@ -20,7 +20,7 @@ ____
 The packages come from the openSUSE Build Service project `home:socon:svmm`, for SLES 16.0 and 16.1 and Leap 16.0 and 16.1, on x86_64 and aarch64. Every release published on GitHub builds new packages.
 
 ____
-*Status.* The packages were built on the Build Service; installing them on a SLES or Leap host is the part still to be tried for real. If a step here does not work, it is a bug: please report it.
+*Status.* Tried for real on 2026-12-18 with 0.5.2 on openSUSE Leap 16.1 x86_64: server and replica in two Leap 16.1 containers (systemd), the agent on a real libvirt host. Install, first start, web login, REST, the agent over mutual TLS, a command, a replica, reinstall over a running server and removal all worked after the fixes noted below. SLES and aarch64 were built but not installed. If a step here does not work, it is a bug: please report it.
 ____
 
 ==== Add the repository (every host)
@@ -51,14 +51,15 @@ The package:
 The service is *not* started by the installation: it needs your address and the certificates first.
 
 [arabic]
-. Tell it its own address. Edit `/etc/svmm/svmm.conf` and set `SERVER_IP` to the address of this host, or to the floating IP if you use one (the node is then `primary@<address>`). Set `SVMM_ADMIN_PASSWORD` to choose the password of `admin` for the first start, and remove the line afterwards.
+. Tell it its own address. Edit `/etc/svmm/svmm.conf` and set `SERVER_IP` to the address of this host, or to the floating IP if you use one (the node is then `primary@<address>`). A machine runs one primary: a second one (a development server, for example) has the same node name and the service will not start. Set `SVMM_ADMIN_PASSWORD` to choose the password of `admin` for the first start, and remove the line afterwards.
 . Make the certificates (section 3 explains them). The first name is the name agents and browsers use for the server, then one agent id per compute node:
 +
 ....
 sudo svmm-pki /etc/svmm/pki svmm.example.com svma-kvm1 svma-kvm2
-sudo chgrp -R svmm /etc/svmm/pki
-sudo chmod 640 /etc/svmm/pki/*.key
+sudo sh -c 'chgrp -R svmm /etc/svmm/pki && chmod 640 /etc/svmm/pki/*.key && chmod 644 /etc/svmm/pki/*.crt'
 ....
++
+Run the permission commands through `sudo sh -c`: `/etc/svmm` is readable only by root and the `svmm` group, so your own shell cannot expand `*.key`. (`svmm-pki` of 0.5.2 writes the certificates readable by root only; the `chmod 644` makes them readable by the service, later versions do it themselves.)
 +
 The files `server.crt`, `server.key` and `ca.crt` are used by both the web UI and the agent channel. The service refuses to start, and says which file, when it cannot read them. Keep `ca.key` and the agent files off the server once they have been handed out.
 . Start it and open `https://svmm.example.com/` (plain HTTP on port 80 redirects there):
@@ -127,7 +128,9 @@ sudo svmm-promote replica <address of this host> <address of the primary>
 
 ==== Upgrading and removing
 
-`sudo zypper update` upgrades the packages (the services are restarted by the package scripts); `svmm.conf`, `agent.conf`, the certificates and the database are kept. Upgrade the replicas together with the primary: the same version must run on every node. Removing the package removes the firewall services from the permanent configuration but keeps `/etc/svmm`, `/etc/svmm-agent` and `/var/lib/svmm`.
+`sudo zypper update` upgrades the packages (the services are restarted by the package scripts); `svmm.conf`, `agent.conf`, the certificates and the database are kept. Upgrade the replicas together with the primary: the same version must run on every node. With 0.5.2, restart each replica (`sudo systemctl restart svmm`) after the primary restarts: it does not reconnect by itself (fixed in the next version, which retries every 5 seconds). Agents reconnect by themselves.
+
+Removing the package removes the firewall services from the permanent configuration (0.5.2 leaves them in the running firewall until the next reload) and keeps `/etc/svmm` (a changed `svmm.conf` becomes `svmm.conf.rpmsave`), `/etc/svmm-agent`, `/var/lib/svmm` and the `svmm` user.
 
 == 1. Server [[server]]
 
