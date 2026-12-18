@@ -13,6 +13,10 @@ SVMM keeps its state (clusters, hosts, VM definitions, users, API tokens, audit)
 
 There is *no automatic failover*. If the primary dies, a person decides to promote a replica (section 5). This is deliberate: SVMM cannot tell a dead primary from one that is alive but unreachable, and two primaries would corrupt the data.
 
+____
+*Installed from the packages (SLES 16, Leap 16)?* The configuration file is `/etc/svmm/svmm.conf`, the service is `systemctl enable --now svmm`, and the fixed distribution range, the cookie and the firewall service `svmm-cluster` are already provided. Follow "Replica (a second server)" in the link:Installation-guide[Installation guide], section 0; the rest of this page explains how it works and how to take over.
+____
+
 [[1-how-the-database-is-shared]]
 === 1. How the database is shared
 

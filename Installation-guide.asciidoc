@@ -5,15 +5,129 @@ SVMM has two parts:
 [cols=",,",options="header",]
 |===
 |Part |Where it runs |What it is
-|*Server* (`SVMM/`) |one machine (a _primary_, optionally _replicas_) |Elixir/Phoenix: web UI on port 4000, REST API on `/api/v1`, gRPC for agents on port 1139
+|*Server* (`SVMM/`) |one machine (a _primary_, optionally _replicas_) |Elixir/Phoenix: web UI (HTTPS, port 443 with the packages, 4443 from source), REST API on `/api/v1`, gRPC for agents on port 1139
 |*Agent* (`svmm-agent/`) |every compute node with libvirt |Go program that reports the host and its VMs and carries out commands
 |===
 
-There are no packages or releases yet: both parts are built from source. The agent needs *no inbound ports*; it connects out to the server.
+Both parts are available as RPM packages for SLES 16 and openSUSE Leap 16 (section 0), built on the openSUSE Build Service for x86_64 and aarch64. Other distributions, and a build from source, are covered from section 1 on. The agent needs *no inbound ports*; it connects out to the server.
 
 ____
 *Security.* The agent channel uses *mutual TLS*: the server and every agent have a certificate from your own private CA, and the server knows an agent by the common name of its certificate. In production both sides require it. For a quick try-out on a trusted machine, development mode (`mix phx.server` in dev) and `-insecure` use plain gRPC; never do that on a network you do not control. Section 3 makes the certificates.
 ____
+
+== 0. Installing the packages (SLES 16, openSUSE Leap 16) [[packages]]
+
+The packages come from the openSUSE Build Service project `home:socon:svmm`, for SLES 16.0 and 16.1 and Leap 16.0 and 16.1, on x86_64 and aarch64. Every release published on GitHub builds new packages.
+
+____
+*Status.* The packages were built on the Build Service; installing them on a SLES or Leap host is the part still to be tried for real. If a step here does not work, it is a bug: please report it.
+____
+
+==== Add the repository (every host)
+
+Pick the name for your system: `SLE_16_0` or `SLE_16_1` for SLES, `Leap_16_0` or `Leap_16_1` for Leap.
+
+....
+REPO=Leap_16_1
+sudo zypper addrepo -f https://download.opensuse.org/repositories/home:/socon:/svmm/$REPO/home:socon:svmm.repo
+sudo zypper --gpg-auto-import-keys refresh
+....
+
+==== Server (the primary)
+
+....
+sudo zypper install svmm
+....
+
+The package:
+
+* creates the system user `svmm` (the service does not run as root; it may bind ports 80 and 443 through `CAP_NET_BIND_SERVICE`);
+* installs the release, with its own Erlang runtime, in `/usr/lib/svmm`, and the commands `svmm`, `svmm-promote` and `svmm-pki`;
+* installs `/etc/svmm/svmm.conf` and, on the first installation only, adds a generated `SECRET_KEY_BASE` and `ERLANG_COOKIE` to it. An upgrade never replaces the file;
+* keeps the database in `/var/lib/svmm/ekv`;
+* opens the firewall for the web UI (`svmm`: 80 and 443) and the agents (`svmm-agent`: 1139), in the default zone, when firewalld is running. It changes nothing else and never opens the replica ports (see below);
+* recommends `vhostmd` (SAP workloads) and `firewalld`; both are optional.
+
+The service is *not* started by the installation: it needs your address and the certificates first.
+
+[arabic]
+. Tell it its own address. Edit `/etc/svmm/svmm.conf` and set `SERVER_IP` to the address of this host, or to the floating IP if you use one (the node is then `primary@<address>`). Set `SVMM_ADMIN_PASSWORD` to choose the password of `admin` for the first start, and remove the line afterwards.
+. Make the certificates (section 3 explains them). The first name is the name agents and browsers use for the server, then one agent id per compute node:
++
+....
+sudo svmm-pki /etc/svmm/pki svmm.example.com svma-kvm1 svma-kvm2
+sudo chgrp -R svmm /etc/svmm/pki
+sudo chmod 640 /etc/svmm/pki/*.key
+....
++
+The files `server.crt`, `server.key` and `ca.crt` are used by both the web UI and the agent channel. The service refuses to start, and says which file, when it cannot read them. Keep `ca.key` and the agent files off the server once they have been handed out.
+. Start it and open `https://svmm.example.com/` (plain HTTP on port 80 redirects there):
++
+....
+sudo systemctl enable --now svmm
+sudo journalctl -u svmm -f
+....
+
+Web UI, agent channel and database settings are all in `/etc/svmm/svmm.conf`; the table in section 1 lists them. The packages set `PORT=80`, `HTTPS_PORT=443` and `WEB_TLS=true`.
+
+==== Agent (every compute node)
+
+....
+sudo zypper install svmm-agent
+....
+
+Install and start libvirt on the node first (`libvirtd`, or the modular `virtqemud` daemons of SLES 16). The agent only needs libvirt to be reachable; it does not choose a daemon for you. `vhostmd` is recommended, not required.
+
+[arabic]
+. Copy `svma-kvm1.crt`, `svma-kvm1.key` and `ca.crt` from the server to the node and install them:
++
+....
+sudo install -m 0644 svma-kvm1.crt /etc/svmm-agent/pki/agent.crt
+sudo install -m 0600 svma-kvm1.key /etc/svmm-agent/pki/agent.key
+sudo install -m 0644 ca.crt        /etc/svmm-agent/pki/ca.crt
+....
+. Edit `/etc/svmm-agent/agent.conf`: set `SVMM_SERVER_ADDR=svmm.example.com:1139` (the same name as in the certificate; with a floating IP, the name that points to it) and, if the node's hostname is not the one you made the certificate for, `AGENT_ID=svma-kvm1`. The common name of the certificate must be the agent id.
+. Start it:
++
+....
+sudo systemctl enable --now svmm-agent
+sudo journalctl -u svmm-agent -f
+....
+
+The host appears in the web UI under *Hosts* within seconds. The agent needs no inbound firewall port.
+
+==== Replica (a second server)
+
+A replica holds a read-only copy of the database and takes over when the operator decides (link:Primary-and-replicas[Primary and replicas]). It has no web UI and no agent channel while it is a replica. Install the same package and the same version on the second host:
+
+....
+sudo zypper addrepo -f ...    # as above
+sudo zypper install svmm
+....
+
+[arabic]
+. *Use the primary's secrets.* Edit `/etc/svmm/svmm.conf` on the replica and replace the generated `ERLANG_COOKIE` and `SECRET_KEY_BASE` with the values from the primary's file. The cookie must be identical or the nodes will not talk; the secret key must be identical so browser sessions and the stored BMC passwords survive a promotion.
+. *Open the replica ports, for the other node only.* The package defines the firewalld service `svmm-cluster` (4369/tcp and 9100-9155/tcp, the fixed Erlang distribution range) but never opens it. On *both* hosts allow it from the other host's address only:
++
+....
+sudo firewall-cmd --permanent --add-rich-rule='rule family=ipv4 source address=<the other host>/32 service name=svmm-cluster accept'
+sudo firewall-cmd --reload
+....
++
+Anyone who can reach these ports and has the cookie controls the node: never open them to a network.
+. *Make it a replica of the primary.* `svmm-promote` sets `NODE_ROLE=replica`, `NODE_NAME=replica@<this host>` and `SERVER_IP=<primary>` in `svmm.conf`, then starts the service:
++
+....
+sudo svmm-promote replica <address of this host> <address of the primary>
+....
++
+`svmm-promote` does not enable the service at boot: run `sudo systemctl enable svmm` as well. If you prefer to edit the file yourself, set those three settings and run `sudo systemctl enable --now svmm`.
+. *Prepare it for the day it is needed.* Copy `/etc/svmm/pki/` from the primary (the certificate must be valid for the name or floating IP that agents use), and set `FLOATING_IP`, `FLOATING_IP_DEV` and `FLOATING_IP_PREFIX` in `svmm.conf` if you use a floating IP. The replica's ports 80, 443 and 1139 are opened by the package but nothing listens there until it is promoted.
+. *Check.* The primary's log shows the replica connecting. Taking over (`svmm-promote release` on the old primary, then `svmm-promote take` on the replica) is described in link:Primary-and-replicas[Primary and replicas].
+
+==== Upgrading and removing
+
+`sudo zypper update` upgrades the packages (the services are restarted by the package scripts); `svmm.conf`, `agent.conf`, the certificates and the database are kept. Upgrade the replicas together with the primary: the same version must run on every node. Removing the package removes the firewall services from the permanent configuration but keeps `/etc/svmm`, `/etc/svmm-agent` and `/var/lib/svmm`.
 
 == 1. Server [[server]]
 
