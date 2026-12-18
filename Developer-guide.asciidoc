@@ -89,6 +89,15 @@ Read a failed run with the GitHub CLI: `gh run list --limit 3`, then `gh run vie
 
 To work on the contract and a consumer side by side before a release, use a `go.work` file in the folder *above* the repositories (`use ./svmm-agent` and `use ./svmm-proto`), never inside one; CI never sees it.
 
+==== Releasing the server and the agent
+
+Publishing a GitHub release builds the packages on OBS (`home:socon:svmm`). The workflow `.github/workflows/obs.yml` moves the branch `obs-release` to the tag and starts the build; for the server it also attaches `svmm-bundle.tar.gz` (dependencies and web assets, since OBS builds have no network).
+
+. Server only: set the version in `SVMM/VERSION`. Every app and the release read it, and the package build overrides it with the tag through `SVMM_VERSION`, but a build from source and the Server page show `VERSION`. Commit it.
+. Wait for CI on `main` to be green.
+. `gh release create vX.Y.Z --target main --title vX.Y.Z --generate-notes` in the repository.
+. Check the build on OBS.
+
 ==== Keeping versions current
 
 Now and then, check the actions, the toolchains and the dependencies:
