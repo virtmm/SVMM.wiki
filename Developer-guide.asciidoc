@@ -93,9 +93,11 @@ To work on the contract and a consumer side by side before a release, use a `go.
 
 Publishing a GitHub release builds the packages on OBS (`home:socon:svmm`). The workflow `.github/workflows/obs.yml` moves the branch `obs-release` to the tag and starts the build; for the server it also attaches `svmm-bundle.tar.gz` (dependencies and web assets, since OBS builds have no network).
 
-. Server only: set the version in `SVMM/VERSION`. Every app and the release read it, and the package build overrides it with the tag through `SVMM_VERSION`, but a build from source and the Server page show `VERSION`. Commit it.
-. Wait for CI on `main` to be green.
-. `gh release create vX.Y.Z --target main --title vX.Y.Z --generate-notes` in the repository.
+The server and the agent are versioned and released separately, each when it changed; a patch release of an older agent line (for hosts that cannot move yet) is made from a branch such as `release-0.4`. A server supports agents of its own minor version and of the one before it (architecture §24.2). The wire contract, `svmm-proto`, keeps its own version.
+
+. Set the version in `VERSION` of the repository (`SVMM/VERSION` or `svmm-agent/VERSION`) and commit it. Every server app and the release read `SVMM/VERSION`; the agent's `make build` reads `svmm-agent/VERSION`. The package builds take the version from the tag (`SVMM_VERSION`, `-X ...agent.Version`).
+. Wait for CI on the branch to be green.
+. `gh release create vX.Y.Z --target BRANCH --title vX.Y.Z --generate-notes` (`main`, or the release branch of an older line). The release workflow stops if the tag is not `v` followed by `VERSION`.
 . Check the build on OBS.
 
 ==== Keeping versions current
