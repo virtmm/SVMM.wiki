@@ -6,7 +6,7 @@ SVMM keeps its state (clusters, hosts, VM definitions, users, API tokens, audit)
 |===
 | |Primary |Replica
 |Runs |web UI, REST API, gRPC for agents, agent registry, command and console processes, the database as its writer |*only* Erlang clustering and the database (EKV observer), as a read-only copy. No endpoint, no PubSub, no agent processes: minimal memory and CPU
-|Listens on |`4000` (UI/API), `50051` (agents), Erlang distribution |Erlang distribution only. *No web UI, no gRPC*
+|Listens on |`4000` (UI/API), `1139` (agents), Erlang distribution |Erlang distribution only. *No web UI, no gRPC*
 |Writes |yes |no: it receives every write from the primary
 |Count |exactly one |as many as you want
 |===
@@ -69,7 +69,7 @@ LISTEN_IP=::
 PORT=4000
 SECRET_KEY_BASE=<mix phx.gen.secret>
 SVMM_ADMIN_PASSWORD=<first start only>
-GRPC_PORT=50051
+GRPC_PORT=1139
 ....
 
 [cols=",",options="header",]
@@ -113,7 +113,7 @@ ELIXIR_ERL_OPTIONS="-kernel inet_dist_listen_min 9100 inet_dist_listen_max 9155"
   MIX_ENV=prod elixir --name "$NODE_NAME" -S mix phx.server
 ....
 
-`mix phx.server` is the same command; the role decides what starts. On the replica nothing listens on 4000 or 50051.
+`mix phx.server` is the same command; the role decides what starts. On the replica nothing listens on 4000 or 1139.
 
 On first start the replica copies everything from the primary. Then check from the replica (`iex --name ... -S mix`, or the running node's shell):
 
@@ -134,7 +134,7 @@ A replica that becomes primary must be able to serve agents and users immediatel
 * the same SVMM version and `/etc/svmm.conf` for the primary role (keep it as `/etc/svmm.primary.conf`);
 * the *server TLS certificate and key* (`/etc/svmm/pki/`). The certificate must be valid for the name the agents use for the server (see "Agents" below);
 * the same `SECRET_KEY_BASE` and `ERLANG_COOKIE`, so existing browser sessions survive and the other replicas can join;
-* the firewall open for `4000` and `50051`.
+* the firewall open for `4000` and `1139`.
 
 [[what-a-replica-can-read]]
 === What a replica can read, and who can become one
@@ -198,11 +198,25 @@ If the replica was off for more than 7 days, EKV considers its data stale. A rep
 
 ==== Agents, users and addresses
 
-Agents connect to one address (`-server host:50051`) and the browser to the UI. The simplest setup is to give them a *name* that you move: a DNS record, or a floating IP, that points to the current primary. Then nothing on the agents changes at failover; they reconnect on their own within the retry backoff (up to 30 s). If you use plain addresses, every agent's `-server` and every user's bookmark must change.
+Agents connect to one address (`-server host:1139`) and the browser to the UI. The simplest setup is to give them a *name* that you move: a DNS record, or a floating IP, that points to the current primary. Then nothing on the agents changes at failover; they reconnect on their own within the retry backoff (up to 30 s). If you use plain addresses, every agent's `-server` and every user's bookmark must change.
 
 With mutual TLS the server certificate must contain that shared name, and the new primary needs the same certificate, key and CA as the old one, since the agents trust only that CA. Agent certificates stay valid.
 
-There is no floating-IP support or agent "redirect" in SVMM yet. Failover stays manual (active/passive): a person promotes a replica. Automatic migration is planned only for a future 3-node cluster.
+*Floating IP.* Set `FLOATING_IP=<address>` on every server node, and on the primary make `SERVER_IP`/`DNS_CLUSTER_QUERY` the same address and `NODE_NAME=primary@<address>`, so that replicas and agents follow the address. For the script also set `FLOATING_IP_DEV` (the interface) and `FLOATING_IP_PREFIX` (24 by default); SVMM ignores those two. SVMM never moves the address. With `FLOATING_IP` set, a node that starts as primary refuses to start unless the address is on one of its own interfaces, and, when `arping` is installed and allowed, unless nobody else answers for it (duplicate address detection). This replaces the ping of the old primary. The operator moves the address with `svmm-promote`:
+
+----
+# on the old primary, if it still runs
+svmm-promote release
+# on the replica that takes over
+svmm-promote take
+# later, on the old primary, to bring it back as a replica
+svmm-promote replica <its own address> [<address of the new primary>]
+svmm-promote status
+----
+
+`take` checks that nobody else holds the address, stops the service, sets `NODE_ROLE=primary`, `NODE_NAME`, `SERVER_IP` (and `DNS_CLUSTER_QUERY` when the file has it), adds the address, announces it with a gratuitous ARP and starts SVMM. `-n` only says what it would do and `-y` does not ask. Check that the old primary is really down first: the script cannot know. The firewall rules of the services (`svmm`, `svmm-agent`, `svmm-cluster`) are per port, so they apply to the floating address too.
+
+There is no agent "redirect" in SVMM yet. Failover stays manual (active/passive): a person promotes a replica. Automatic migration is planned only for a future 3-node cluster.
 
 ==== Bring the old primary back as a replica
 
@@ -231,7 +245,7 @@ All three start `iex --name <node> -S mix phx.server` in the development environ
 
 Try the whole flow on one machine, in three terminals: `PRIMARY.sh`, then `REPLICA.sh` (watch `Node.list()` show the primary), stop the primary with Ctrl-C twice, wait a moment, run `REPLICA_AS_PRIMARY.sh` and check the data is there. `SVMM/scripts/MANUAL_TESTING.md` has the checks, and a two-machine variant.
 
-Settings can come from `svmm.conf` instead of the environment (`./svmm.conf` or `/etc/svmm.conf`; the environment wins). Keys: `NODE_NAME`, `NODE_ROLE`, `ERLANG_COOKIE`, `EKV_DATA_DIR`, `DNS_CLUSTER_QUERY`, `CLUSTER_SIZE` (1), `EKV_SHARDS` (2).
+Settings can come from `svmm.conf` instead of the environment (`./svmm.conf`, `/etc/svmm/svmm.conf` or `/etc/svmm.conf`; the environment wins). Keys: `NODE_NAME`, `NODE_ROLE`, `ERLANG_COOKIE`, `EKV_DATA_DIR`, `DNS_CLUSTER_QUERY`, `FLOATING_IP`, `CLUSTER_SIZE` (1), `EKV_SHARDS` (2).
 
 === Troubleshooting
 

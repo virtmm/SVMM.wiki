@@ -5,7 +5,7 @@ SVMM has two parts:
 [cols=",,",options="header",]
 |===
 |Part |Where it runs |What it is
-|*Server* (`SVMM/`) |one machine (a _primary_, optionally _replicas_) |Elixir/Phoenix: web UI on port 4000, REST API on `/api/v1`, gRPC for agents on port 50051
+|*Server* (`SVMM/`) |one machine (a _primary_, optionally _replicas_) |Elixir/Phoenix: web UI on port 4000, REST API on `/api/v1`, gRPC for agents on port 1139
 |*Agent* (`svmm-agent/`) |every compute node with libvirt |Go program that reports the host and its VMs and carries out commands
 |===
 
@@ -20,7 +20,7 @@ ____
 ==== Requirements
 
 * Elixir 1.20 or newer and a matching Erlang/OTP, `git`, a C compiler.
-* Ports `4000/tcp` and `4443/tcp` (UI and API; 4000 only redirects) and `50051/tcp` (agents) reachable.
+* Ports `4000/tcp` and `4443/tcp` (UI and API; 4000 only redirects) and `1139/tcp` (agents) reachable.
 
 SLES 16 ships Elixir 1.18, which is too old. Install it with `mise`:
 
@@ -62,7 +62,7 @@ Open `http://<server>:4000` and log in as `admin`. `LISTEN_IP` defaults to `127.
 Open the firewall if the agents or your browser are on other machines:
 
 ....
-sudo firewall-cmd --permanent --add-port=4000/tcp --add-port=4443/tcp --add-port=50051/tcp
+sudo firewall-cmd --permanent --add-port=4000/tcp --add-port=4443/tcp --add-port=1139/tcp
 sudo firewall-cmd --reload
 ....
 
@@ -80,7 +80,7 @@ PORT=4000
 #HTTPS_PORT=4443
 #WEB_TLS_CERT=/etc/svmm/pki/server.crt   # default: GRPC_TLS_CERT, else this
 #WEB_TLS_KEY=/etc/svmm/pki/server.key
-#GRPC_PORT=50051
+#GRPC_PORT=1139
 #EKV_DATA_DIR=/var/lib/svmm/ekv
 #NODE_ROLE=primary
 ....
@@ -98,7 +98,7 @@ PORT=4000
 |`PHX_HOST` |`DNS_CLUSTER_QUERY` or `localhost` |Name browsers use for the UI
 |`SVMM_ADMIN_PASSWORD` |none |Creates/resets the `admin` user (see above)
 |`GRPC_ENABLED` |`true` |`false`, `0` or `no` turns the agent listener off
-|`GRPC_PORT` |`50051` |gRPC port for agents
+|`GRPC_PORT` |`1139` |gRPC port for agents
 |`GRPC_TLS` |on (off in the dev environment) |`false`, `0` or `no` turns TLS off for the agent channel. *Development only*: anyone who can reach the port could claim any agent identity
 |`GRPC_TLS_CERT` |`/etc/svmm/pki/server.crt` |Server certificate
 |`GRPC_TLS_KEY` |`/etc/svmm/pki/server.key` |Its private key
@@ -189,7 +189,7 @@ The agent builds against `../svmm-proto` (a `replace` in `go.mod`), so clone `sv
 After making the certificates (section 3):
 
 ....
-sudo bin/svmm-agent -server <server>:50051 \
+sudo bin/svmm-agent -server <server>:1139 \
   -tls-cert /etc/svmm-agent/pki/agent.crt -tls-key /etc/svmm-agent/pki/agent.key -tls-ca /etc/svmm-agent/pki/ca.crt
 ....
 
@@ -198,7 +198,7 @@ With those files in `/etc/svmm-agent/pki/` (`agent.crt`, `agent.key`, `ca.crt`, 
 [cols=",,,",options="header",]
 |===
 |Flag |Environment |Default |
-|`-server` |`SVMM_SERVER_ADDR` |`localhost:50051` |Server gRPC address
+|`-server` |`SVMM_SERVER_ADDR` |`localhost:1139` |Server gRPC address
 |`-tls-cert` |`SVMM_TLS_CERT` |`/etc/svmm-agent/pki/agent.crt` |Agent certificate. Its common name must equal the agent id
 |`-tls-key` |`SVMM_TLS_KEY` |`/etc/svmm-agent/pki/agent.key` |Its private key
 |`-tls-ca` |`SVMM_TLS_CA` |`/etc/svmm-agent/pki/ca.crt` |CA that signed the server certificate. The only CA trusted
@@ -223,7 +223,7 @@ Wants=network-online.target
 
 [Service]
 ExecStart=/usr/local/bin/svmm-agent
-Environment=SVMM_SERVER_ADDR=server.example.com:50051
+Environment=SVMM_SERVER_ADDR=server.example.com:1139
 # certificate files are read from /etc/svmm-agent/pki/ (see section 3)
 Restart=always
 
@@ -238,7 +238,7 @@ WantedBy=multi-user.target
 `bin/svmm-fake-agent` pretends to be a healthy KVM host (a built-in copy of a real one, so several of them agree and a cluster of them shows no errors) so you can explore the UI; a host with a problem is only made on request with `-odd` (`cpu`, `arch`, `libvirt`, `vhostmd`, and storage and network differences such as `pool-full` or `net-missing`):
 
 ....
-bin/svmm-fake-agent -server <server>:50051 -insecure -host-uuid host-1 -hostname kvm1 -vms 5
+bin/svmm-fake-agent -server <server>:1139 -insecure -host-uuid host-1 -hostname kvm1 -vms 5
 ....
 
 It takes the same `-tls-cert`, `-tls-key` and `-tls-ca` flags as the agent.
@@ -258,7 +258,7 @@ scripts/dev-pki.sh /etc/svmm/pki server.example.com svma-kvm1 svma-kvm2
 * Each agent: copy `<id>.crt` as `agent.crt`, `<id>.key` as `agent.key` (mode 600) and `ca.crt` to `/etc/svmm-agent/pki/`.
 * Certificates last 825 days. There is no renewal or revocation yet: to remove an agent, stop trusting it by replacing the CA, or block its address.
 * Check the result before starting anything: `openssl verify -CAfile ca.crt server.crt svma-kvm1.crt` must print `OK` for each file, and `openssl x509 -in svma-kvm1.crt -noout -subject` must show `CN = svma-kvm1`. The script is run from the `SVMM/` directory of the source tree; it needs nothing but `openssl`.
-* The server name is a DNS name (`localhost` and `127.0.0.1` are added). If agents reach the server by an IP address, that address is not in the certificate: either use a name (DNS or `/etc/hosts`), or keep the address in `-server` and give the certificate name with `-tls-server-name lab.local` (`SVMM_TLS_SERVER_NAME`). Only the name is checked, so `-server 127.0.0.1:50051 -tls-server-name lab.local` works on the server machine itself.
+* The server name is a DNS name (`localhost` and `127.0.0.1` are added). If agents reach the server by an IP address, that address is not in the certificate: either use a name (DNS or `/etc/hosts`), or keep the address in `-server` and give the certificate name with `-tls-server-name lab.local` (`SVMM_TLS_SERVER_NAME`). Only the name is checked, so `-server 127.0.0.1:1139 -tls-server-name lab.local` works on the server machine itself.
 
 ==== Other secrets of the server
 
@@ -272,7 +272,7 @@ scripts/dev-pki.sh /etc/svmm/pki server.example.com svma-kvm1 svma-kvm2
 . Open *VMs*: the VMs libvirt already has appear within seconds. *Create VM* makes a new one.
 . (Optional) create an API token at *API tokens* and read link:REST-API[REST API].
 
-If a host does not appear: check `-server` includes the port, the firewall allows `50051`, the agent log shows it connected, and libvirt is running (the host shows a libvirt error otherwise).
+If a host does not appear: check `-server` includes the port, the firewall allows `1139`, the agent log shows it connected, and libvirt is running (the host shows a libvirt error otherwise).
 
 === Troubleshooting
 
@@ -332,15 +332,15 @@ GRPC_TLS_CA=/home/chargio/svmm-test/pki/ca.crt
 cd ~/svmm-test && ~/workspace/svmm/_build/prod/rel/svmm/bin/svmm start      # or `daemon`; stop with `... stop`
 ....
 
-The log lists the settings in use and `Running Svmm.Grpc.Endpoint ... using https://0.0.0.0:50051`.
+The log lists the settings in use and `Running Svmm.Grpc.Endpoint ... using https://0.0.0.0:1139`.
 
 *5. Start the agents.* The system agent needs root (libvirt `qemu:///system`). The session agent runs as an ordinary user and sees only that user's VMs, pools and networks (`qemu:///session`). Both report the same host: the host identity is a hash of `/etc/machine-id`.
 
 ....
 P=~/svmm-test/pki
-sudo /tmp/svmm-agent -agent-id svma-lab -server lab.local:50051 \
+sudo /tmp/svmm-agent -agent-id svma-lab -server lab.local:1139 \
   -tls-cert $P/svma-lab.crt -tls-key $P/svma-lab.key -tls-ca $P/ca.crt
-/tmp/svmm-agent -agent-id svma-lab-session -libvirt-uri qemu:///session -server lab.local:50051 \
+/tmp/svmm-agent -agent-id svma-lab-session -libvirt-uri qemu:///session -server lab.local:1139 \
   -tls-cert $P/svma-lab-session.crt -tls-key $P/svma-lab-session.key -tls-ca $P/ca.crt
 ....
 

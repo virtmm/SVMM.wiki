@@ -23,7 +23,7 @@ Key documents: `SVMM/SVMM_ARCHITECTURE.md` (the design; §21 is agent communicat
 |App |Role
 |`svmm_topology` |Persistent topology in *EKV*: clusters, hosts, connections, VM definitions. No runtime data. Depends on nothing else
 |`svmm` |Core: agent registry and liveness, VM power state (ETS), ingress, `Svmm.Inventory` (topology {plus} runtime read model), auth, tokens, policy, audit, `Svmm.VmActions`, console sessions. No transport dependencies
-|`svmm_grpc` |gRPC adapter on `:50051`: turns CloudEvents into `%Svmm.Agents.Event{}` and sends commands on the agent's stream
+|`svmm_grpc` |gRPC adapter on `:1139`: turns CloudEvents into `%Svmm.Agents.Event{}` and sends commands on the agent's stream
 |`svmm_scheduler` |Decides which agent runs an action. *Every action goes through `SvmmScheduler.submit/2`*; nothing else calls `Svmm.Agents.command/3`
 |`svmm_web` |Phoenix LiveView UI and the REST API (`SvmmWeb.API.*`)
 |===
@@ -37,17 +37,17 @@ Elixir 1.20{plus}, Go 1.26{plus}, libvirt headers (see the link:Installation-gui
 ....
 cd SVMM
 mix setup
-SVMM_ADMIN_PASSWORD=dev mix phx.server          # http://localhost:4000, gRPC :50051
+SVMM_ADMIN_PASSWORD=dev mix phx.server          # http://localhost:4000, gRPC :1139
 ....
 
 Without libvirt, drive it with the fake agent:
 
 ....
 cd svmm-agent && make build
-bin/svmm-fake-agent -server localhost:50051 -insecure -host-uuid host-1 -hostname kvm1 -vms 5
+bin/svmm-fake-agent -server localhost:1139 -insecure -host-uuid host-1 -hostname kvm1 -vms 5
 ....
 
-With libvirt: `bin/svmm-agent -server localhost:50051 -insecure`.
+With libvirt: `bin/svmm-agent -server localhost:1139 -insecure`.
 
 Primary/replica experiments: `SVMM/scripts/PRIMARY.sh`, `REPLICA.sh`, `REPLICA_AS_PRIMARY.sh`, described in `SVMM/scripts/MANUAL_TESTING.md`. `SVMM/scripts/CLEAN_STORAGE.sh` resets local data.
 
