@@ -51,7 +51,10 @@ The package:
 The service is *not* started by the installation: it needs your address and the certificates first.
 
 [arabic]
-. Tell it its own address. Edit `/etc/svmm/svmm.conf` and set `SERVER_IP` to the address of this host, or to the floating IP if you use one (the node is then `primary@<address>`). A machine runs one primary: a second one (a development server, for example) has the same node name and the service will not start. Set `SVMM_ADMIN_PASSWORD` to choose the password of `admin` for the first start, and remove the line afterwards.
+. Tell it its own address and host name. Edit `/etc/svmm/svmm.conf` (values are read literally without quotes: do not use quotes around values):
+* Set `SERVER_IP` to the address of this host, or to the floating IP if you use one (the node is then `primary@<address>`). A machine runs one primary: a second one (a development server, for example) has the same node name and the service will not start.
+* Set `PHX_HOST` to the host name or domain browsers use to access the UI (e.g. `PHX_HOST=svmm.example.com` or `PHX_HOST=lab.local`). Without this, Phoenix LiveView origin checks reject WebSocket connections with HTTP 403 Forbidden, and the UI displays *"We can't find the internet"*.
+* Set `SVMM_ADMIN_PASSWORD` to choose the password of `admin` for the first start, and remove the line afterwards.
 . Make the certificates (section 3 explains them). The first name is the name agents and browsers use for the server, then one agent id per compute node:
 +
 ....
@@ -185,10 +188,10 @@ sudo firewall-cmd --reload
 
 ==== Configuration file
 
-Settings come from, in increasing priority: defaults, `/etc/svmm.conf`, `./svmm.conf`, environment variables. The file is plain `KEY=value` (no quotes, no `export`), so the same file works as a systemd `EnvironmentFile`:
+Settings come from, in increasing priority: defaults, `/etc/svmm.conf`, `/etc/svmm/svmm.conf` (the packaged path), `./svmm.conf`, environment variables. The file is plain `KEY=value` (no quotes, no `export`, values parsed literally), so the same file works as a systemd `EnvironmentFile`:
 
 ....
-# /etc/svmm.conf
+# /etc/svmm/svmm.conf
 LISTEN_IP=::
 PORT=4000
 # HTTPS of the web UI (production): true serves HTTPS on HTTPS_PORT and PORT only redirects;
