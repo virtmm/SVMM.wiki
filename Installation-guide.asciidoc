@@ -54,6 +54,7 @@ The service is *not* started by the installation: it needs your address and the 
 . Tell it its own address and host name. Edit `/etc/svmm/svmm.conf` (values are read literally without quotes: do not use quotes around values):
 * Set `SERVER_IP` to the address of this host, or to the floating IP if you use one (the node is then `primary@<address>`). A machine runs one primary: a second one (a development server, for example) has the same node name and the service will not start.
 * Set `PHX_HOST` to the host name or domain browsers use to access the UI (e.g. `PHX_HOST=svmm.example.com` or `PHX_HOST=lab.local`). Without this, Phoenix LiveView origin checks reject WebSocket connections with HTTP 403 Forbidden, and the UI displays *"We can't find the internet"*.
+* To reach the UI by more than one name (a `.local` name on the LAN and another through a VPN, or the server's IP address), list the others in `PHX_HOST_ALIASES`, comma separated: `PHX_HOST_ALIASES=lab.internal,172.16.96.102`. An entry is a name, an IP address or a wildcard such as `*.internal` (a scheme or path is dropped; a port is kept and then only that port is accepted). Every name browsers use must also be in the server certificate (section 3), or the browser warns.
 * Set `SVMM_ADMIN_PASSWORD` to choose the password of `admin` for the first start, and remove the line afterwards.
 . Make the certificates (section 3 explains them). The first name is the name agents and browsers use for the server, then one agent id per compute node:
 +
@@ -216,6 +217,7 @@ PORT=4000
 |`WEB_TLS_KEY` |`GRPC_TLS_KEY`, else `/etc/svmm/pki/server.key` |Its private key
 |`SECRET_KEY_BASE` |none |*Required in production.* Signs cookies. Generate with `mix phx.gen.secret`
 |`PHX_HOST` |`DNS_CLUSTER_QUERY` or `localhost` |Name browsers use for the UI
+|`PHX_HOST_ALIASES` |none |More names, addresses or wildcards (`*.internal`) browsers may use for the UI, comma separated; the live pages and consoles accept `PHX_HOST` and these
 |`SVMM_ADMIN_PASSWORD` |none |Creates/resets the `admin` user (see above)
 |`GRPC_ENABLED` |`true` |`false`, `0` or `no` turns the agent listener off
 |`GRPC_PORT` |`1139` |gRPC port for agents
