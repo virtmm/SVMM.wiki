@@ -98,7 +98,7 @@ The server and the agent are versioned and released separately, each when it cha
 . Set the version in `VERSION` of the repository (`SVMM/VERSION` or `svmm-agent/VERSION`) and commit it. Every server app and the release read `SVMM/VERSION`; the agent's `make build` reads `svmm-agent/VERSION`. The package builds take the version from the tag (`SVMM_VERSION`, `-X ...agent.Version`).
 . Wait for CI on the branch to be green.
 . `gh release create vX.Y.Z --target BRANCH --title vX.Y.Z --generate-notes` (`main`, or the release branch of an older line). The release workflow stops if the tag is not `v` followed by `VERSION`.
-. Check the build on OBS.
+. Check the build on OBS: the package files in the repository (`packaging/svmm.spec`, `svmm-agent.spec`, the changelogs) reach OBS through the `extract_file` service of `packaging/_service`, so the spec of the tag is what is built. Check that the file list of the build and the version of the published rpm are the new ones (`curl https://api.opensuse.org/public/build/home:socon:svmm/_result` shows each repository; a repository is republished only when all its builds finished). *The `_service` file itself is a copy stored in OBS*: a change to it in git reaches OBS only when it is committed there by hand (`osc co home:socon:svmm svmm`, copy `packaging/_service`, `osc ci`). Each repository's `OBS_TOKEN` secret must be a token for *its own* package (`osc token --create --operation runservice home:socon:svmm svmm` for the server, `... svmm-agent` for the agent); a token bound to the other package runs the other package's service and leaves yours unchanged (0.5.4 and 0.5.5 of the server were not built because of this, 22 December 2026).
 
 ==== Keeping versions current
 
