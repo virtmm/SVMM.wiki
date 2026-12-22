@@ -133,7 +133,7 @@ _Tried on the lab (openSUSE Leap 16.1, 2026-12-15):_ the report read the install
 
 === 4.2 Asking for it
 
-The create form (*Tuning* section) and `POST /api/v1/vms` take the same settings. NUMA cells are REST only on the create form; the *Edit* form of an existing VM (*Settings*, *Tuning*) and `PATCH /api/v1/vms/<agent>/<uuid>/settings` change all of the tuning later, NUMA cells included, and apply it at the next start. Pinning, huge pages and locked memory need a system connection: the scheduler only uses a system connection for such a VM, and says so when a host has none.
+The create form (*Tuning* section) and `POST /api/v1/vms` take the same settings. NUMA cells are REST only on the create form; the *Edit* form of an existing VM (*Settings*, *Tuning*) and `PATCH /api/v1/vms/<agent>/<uuid>/settings` change all of the tuning later, NUMA cells included, and apply it at the next start. Pinning, huge pages and locked memory need a system connection: the scheduler only uses a system connection for such a VM, and says so when a host has none. A VM with huge pages is only placed on a host that has reserved enough of them (`vm.nr_hugepages` for 2 MiB pages, or `hugepages=` on the kernel command line for 1 GiB): the scheduler compares the reserved total of that size with the VM's memory, ignores a host that did not report its topology, and says how many pages the host has when it refuses. Pages that other running VMs hold are not subtracted, so reserve enough for every VM that runs at once. `locked_memory` together with huge pages is refused (huge pages are never swapped, so it adds nothing); on the lab a VM with both crashed at start-up (`qemu_thread_create: Resource temporarily unavailable`) twice in about 20 starts, and its locked memory came within 17 MB of libvirt's 2 GiB limit once. That link is likely but was not proven.
 
 ....
 curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -153,5 +153,5 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/jso
 * The create form does not offer NUMA cells or I/O thread pins (REST only), and the *XML* tab of the form does not carry the tuning.
 * A VM defined from raw XML is not checked for the channel.
 * A guest was not yet checked end to end (`vm-dump-metrics -i` inside a VM on the lab); the host side is.
-* The SAP profile that sets all of this in one choice, and host checks such as IOMMU, huge pages configured and the TuneD profile, are listed in the project's `TODO.md` (section 6).
+* The SAP profile that sets all of this in one choice, and host checks such as IOMMU and the TuneD profile (the huge pages check is done), are listed in the project's `TODO.md` (section 6).
 * The disk transport (read-only shared-memory disk) is not built by SVMM.
