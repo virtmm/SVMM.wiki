@@ -43,7 +43,7 @@ The package:
 
 * creates the system user `svmm` (the service does not run as root; it may bind ports 80 and 443 through `CAP_NET_BIND_SERVICE`);
 * installs the release, with its own Erlang runtime, in `/usr/lib/svmm`, and the commands `svmm`, `svmm-promote` and `svmm-pki`;
-* installs `/etc/svmm/svmm.conf` and, on the first installation only, adds a generated `SECRET_KEY_BASE` and `ERLANG_COOKIE` to it. An upgrade never replaces the file;
+* installs the defaults as `/usr/etc/svmm/svmm.conf` (openSUSE UsrEtc: this path belongs to the package, can be read-only on an immutable system, and is replaced on every update, so *you never edit it*) and the server reads them from there. On the first installation only, it creates `/etc/svmm/svmm.conf` with a generated `SECRET_KEY_BASE` and `ERLANG_COOKIE`. That file is yours: it overrides the defaults key by key and an upgrade never replaces it;
 * keeps the database in `/var/lib/svmm/ekv`;
 * opens the firewall for the web UI (`svmm`: 80 and 443) and the agents (`svmm-agent`: 1139), in the default zone, when firewalld is running. It changes nothing else and never opens the replica ports (see below);
 * recommends `vhostmd` (SAP workloads) and `firewalld`; both are optional.
@@ -51,7 +51,7 @@ The package:
 The service is *not* started by the installation: it needs your address and the certificates first.
 
 [arabic]
-. Tell it its own address and host name. Edit `/etc/svmm/svmm.conf` (values are read literally without quotes: do not use quotes around values):
+. Tell it its own address and host name. Change settings in `/etc/svmm/svmm.conf`, never in `/usr/etc` (values are read literally without quotes: do not use quotes around values). Add only the settings you change; each one replaces the shipped default of the same name. To start from the whole shipped file instead, copy it first (`sudo sh -c 'cat /usr/etc/svmm/svmm.conf >> /etc/svmm/svmm.conf'` keeps the generated secrets), then edit the copy:
 * Set `SERVER_IP` to the address of this host, or to the floating IP if you use one (the node is then `primary@<address>`). A machine runs one primary: a second one (a development server, for example) has the same node name and the service will not start.
 * Set `PHX_HOST` to the host name or domain browsers use to access the UI (e.g. `PHX_HOST=svmm.example.com` or `PHX_HOST=lab.local`). Without this, Phoenix LiveView origin checks reject WebSocket connections with HTTP 403 Forbidden, and the UI displays *"We can't find the internet"*.
 * To reach the UI by more than one name (a `.local` name on the LAN and another through a VPN, or the server's IP address), list the others in `PHX_HOST_ALIASES`, comma separated: `PHX_HOST_ALIASES=lab.internal,172.16.96.102`. An entry is a name, an IP address or a wildcard such as `*.internal` (a scheme or path is dropped; a port is kept and then only that port is accepted). Every name browsers use must also be in the server certificate (section 3), or the browser warns.
@@ -73,7 +73,7 @@ sudo systemctl enable --now svmm
 sudo journalctl -u svmm -f
 ....
 
-Web UI, agent channel and database settings are all in `/etc/svmm/svmm.conf`; the table in section 1 lists them. The packages set `PORT=80`, `HTTPS_PORT=443` and `WEB_TLS=true`.
+Web UI, agent channel and database settings are all in the configuration files (the defaults in `/usr/etc/svmm/svmm.conf`, yours in `/etc/svmm/svmm.conf`); the table in section 1 lists them. The packages set `PORT=80`, `HTTPS_PORT=443` and `WEB_TLS=true`.
 
 ==== Agent (every compute node)
 
@@ -91,7 +91,7 @@ sudo install -m 0644 svma-kvm1.crt /etc/svmm-agent/pki/agent.crt
 sudo install -m 0600 svma-kvm1.key /etc/svmm-agent/pki/agent.key
 sudo install -m 0644 ca.crt        /etc/svmm-agent/pki/ca.crt
 ....
-. Edit `/etc/svmm-agent/agent.conf`: set `SVMM_SERVER_ADDR=svmm.example.com:1139` (the same name as in the certificate; with a floating IP, the name that points to it) and, if the node's hostname is not the one you made the certificate for, `AGENT_ID=svma-kvm1`. The common name of the certificate must be the agent id.
+. Create or edit `/etc/svmm-agent/agent.conf` (the agent's defaults are in `/usr/etc/svmm-agent/agent.conf`, which you do not edit; the service reads it first and your file after it, so your settings win): set `SVMM_SERVER_ADDR=svmm.example.com:1139` (the same name as in the certificate; with a floating IP, the name that points to it) and, if the node's hostname is not the one you made the certificate for, `AGENT_ID=svma-kvm1`. The common name of the certificate must be the agent id.
 . Start it:
 +
 ....
@@ -111,7 +111,7 @@ sudo zypper install svmm
 ....
 
 [arabic]
-. *Use the primary's secrets.* Edit `/etc/svmm/svmm.conf` on the replica and replace the generated `ERLANG_COOKIE` and `SECRET_KEY_BASE` with the values from the primary's file. The cookie must be identical or the nodes will not talk; the secret key must be identical so browser sessions and the stored BMC passwords survive a promotion.
+. *Use the primary's secrets.* Edit `/etc/svmm/svmm.conf` (the secrets are there) on the replica and replace the generated `ERLANG_COOKIE` and `SECRET_KEY_BASE` with the values from the primary's file. The cookie must be identical or the nodes will not talk; the secret key must be identical so browser sessions and the stored BMC passwords survive a promotion.
 . *Open the replica ports, for the other node only.* The package defines the firewalld service `svmm-cluster` (4369/tcp and 9100-9155/tcp, the fixed Erlang distribution range) but never opens it. On *both* hosts allow it from the other host's address only:
 +
 ....
@@ -132,9 +132,9 @@ sudo svmm-promote replica <address of this host> <address of the primary>
 
 ==== Upgrading and removing
 
-`sudo zypper update` upgrades the packages (the services are restarted by the package scripts); `svmm.conf`, `agent.conf`, the certificates and the database are kept. Upgrade the replicas together with the primary: the same version must run on every node. With 0.5.2, restart each replica (`sudo systemctl restart svmm`) after the primary restarts: it does not reconnect by itself (fixed in the next version, which retries every 5 seconds). Agents reconnect by themselves.
+`sudo zypper update` upgrades the packages (the services are restarted by the package scripts); `/etc/svmm/svmm.conf`, `/etc/svmm-agent/agent.conf`, the certificates and the database are kept, and `/usr/etc/svmm/svmm.conf` (the defaults) is replaced by the new version's, so a setting a release adds takes effect without touching your file. An installation older than 0.5.4 keeps its complete `/etc/svmm/svmm.conf`, which still overrides the new defaults key by key. Upgrade the replicas together with the primary: the same version must run on every node. With 0.5.2, restart each replica (`sudo systemctl restart svmm`) after the primary restarts: it does not reconnect by itself (fixed in the next version, which retries every 5 seconds). Agents reconnect by themselves.
 
-Removing the package removes the firewall services from the permanent configuration (0.5.2 leaves them in the running firewall until the next reload) and keeps `/etc/svmm` (a changed `svmm.conf` becomes `svmm.conf.rpmsave`), `/etc/svmm-agent`, `/var/lib/svmm` and the `svmm` user.
+Removing the package removes the firewall services from the permanent configuration (0.5.2 leaves them in the running firewall until the next reload) and keeps `/etc/svmm` (your `svmm.conf` stays or becomes `svmm.conf.rpmsave`; *removal of the settings file was not tried yet with this layout*), `/etc/svmm-agent`, `/var/lib/svmm` and the `svmm` user.
 
 == 1. Server [[server]]
 
@@ -189,10 +189,10 @@ sudo firewall-cmd --reload
 
 ==== Configuration file
 
-Settings come from, in increasing priority: defaults, `/etc/svmm.conf`, `/etc/svmm/svmm.conf` (the packaged path), `./svmm.conf`, environment variables. The file is plain `KEY=value` (no quotes, no `export`, values parsed literally), so the same file works as a systemd `EnvironmentFile`:
+Settings come from, in increasing priority: the built-in defaults, `/usr/etc/svmm/svmm.conf` (shipped by the package; not edited), `/etc/svmm.conf` (an older location, for installations by hand), `/etc/svmm/svmm.conf` (yours), `./svmm.conf`, environment variables. Every file that exists is read and they are merged key by key: a later file replaces only the keys it has, so `/etc/svmm/svmm.conf` needs only what you change, and a key you remove from it falls back to the shipped default. After each of the first two files, the files of its `.d` directory (`svmm.conf.d/*.conf`) are read in alphabetical order. The openSUSE UsrEtc rules recommend this way to change a setting: write it in `/etc/svmm/svmm.conf.d/50-local.conf` and the packaged files and your main file stay untouched. Copy files to `/etc` rather than editing `/usr/etc`, which can be immutable and is replaced by an update. After an update, look for `*.rpmnew` and `*.rpmsave` files in `/etc/svmm` and `/etc/svmm-agent`. The agent's service reads two files only (`/usr/etc/svmm-agent/agent.conf`, then `/etc/svmm-agent/agent.conf`), without drop-ins. The file is plain `KEY=value` (no quotes, no `export`, values parsed literally), so the same file works as a systemd `EnvironmentFile`:
 
 ....
-# /etc/svmm/svmm.conf
+# /etc/svmm/svmm.conf (your settings; the shipped defaults are in /usr/etc/svmm/svmm.conf)
 LISTEN_IP=::
 PORT=4000
 # HTTPS of the web UI (production): true serves HTTPS on HTTPS_PORT and PORT only redirects;

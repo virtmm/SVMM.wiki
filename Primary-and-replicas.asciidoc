@@ -14,7 +14,7 @@ SVMM keeps its state (clusters, hosts, VM definitions, users, API tokens, audit)
 There is *no automatic failover*. If the primary dies, a person decides to promote a replica (section 5). This is deliberate: SVMM cannot tell a dead primary from one that is alive but unreachable, and two primaries would corrupt the data.
 
 ____
-*Installed from the packages (SLES 16, Leap 16)?* The configuration file is `/etc/svmm/svmm.conf`, the service is `systemctl enable --now svmm`, and the fixed distribution range, the cookie and the firewall service `svmm-cluster` are already provided. Follow "Replica (a second server)" in the link:Installation-guide[Installation guide], section 0; the rest of this page explains how it works and how to take over.
+*Installed from the packages (SLES 16, Leap 16)?* The defaults are in `/usr/etc/svmm/svmm.conf` (not edited) and your settings in `/etc/svmm/svmm.conf`, the service is `systemctl enable --now svmm`, and the fixed distribution range, the cookie and the firewall service `svmm-cluster` are already provided. Follow "Replica (a second server)" in the link:Installation-guide[Installation guide], section 0; the rest of this page explains how it works and how to take over.
 ____
 
 [[1-how-the-database-is-shared]]
@@ -249,7 +249,7 @@ All three start `iex --name <node> -S mix phx.server` in the development environ
 
 Try the whole flow on one machine, in three terminals: `PRIMARY.sh`, then `REPLICA.sh` (watch `Node.list()` show the primary), stop the primary with Ctrl-C twice, wait a moment, run `REPLICA_AS_PRIMARY.sh` and check the data is there. `SVMM/scripts/MANUAL_TESTING.md` has the checks, and a two-machine variant.
 
-Settings can come from `svmm.conf` instead of the environment (`./svmm.conf`, `/etc/svmm/svmm.conf` or `/etc/svmm.conf`; the environment wins). Keys: `NODE_NAME`, `NODE_ROLE`, `ERLANG_COOKIE`, `EKV_DATA_DIR`, `DNS_CLUSTER_QUERY`, `FLOATING_IP`, `CLUSTER_SIZE` (1), `EKV_SHARDS` (2).
+Settings can come from `svmm.conf` instead of the environment (every file that exists, merged key by key, the later overriding the earlier: `/usr/etc/svmm/svmm.conf`, `/etc/svmm.conf`, `/etc/svmm/svmm.conf`, `./svmm.conf`, each followed by the files of its `.d` directory, `svmm.conf.d/*.conf`; the environment wins). Keys: `NODE_NAME`, `NODE_ROLE`, `ERLANG_COOKIE`, `EKV_DATA_DIR`, `DNS_CLUSTER_QUERY`, `FLOATING_IP`, `CLUSTER_SIZE` (1), `EKV_SHARDS` (2).
 
 === Troubleshooting
 
