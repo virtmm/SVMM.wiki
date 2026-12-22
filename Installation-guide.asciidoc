@@ -46,7 +46,7 @@ The package:
 * installs the defaults as `/usr/etc/svmm/svmm.conf` (openSUSE UsrEtc: this path belongs to the package, can be read-only on an immutable system, and is replaced on every update, so *you never edit it*) and the server reads them from there. On the first installation only, it creates `/etc/svmm/svmm.conf` with a generated `SECRET_KEY_BASE` and `ERLANG_COOKIE`. That file is yours: it overrides the defaults key by key and an upgrade never replaces it;
 * keeps the database in `/var/lib/svmm/ekv`;
 * opens the firewall for the web UI (`svmm`: 80 and 443) and the agents (`svmm-agent`: 1139), in the default zone, when firewalld is running. It changes nothing else and never opens the replica ports (see below);
-* recommends `vhostmd` (SAP workloads) and `firewalld`; both are optional.
+* recommends `firewalld` (optional). `vhostmd` (SAP workloads) is recommended by the agent package, not by the server: it runs on the hosts that run the VMs.
 
 The service is *not* started by the installation: it needs your address and the certificates first.
 
@@ -56,16 +56,15 @@ The service is *not* started by the installation: it needs your address and the 
 * Set `PHX_HOST` to the host name or domain browsers use to access the UI (e.g. `PHX_HOST=svmm.example.com` or `PHX_HOST=lab.local`). Without this, Phoenix LiveView origin checks reject WebSocket connections with HTTP 403 Forbidden, and the UI displays *"We can't find the internet"*.
 * To reach the UI by more than one name (a `.local` name on the LAN and another through a VPN, or the server's IP address), list the others in `PHX_HOST_ALIASES`, comma separated: `PHX_HOST_ALIASES=lab.internal,172.16.96.102`. An entry is a name, an IP address or a wildcard such as `*.internal` (a scheme or path is dropped; a port is kept and then only that port is accepted). Every name browsers use must also be in the server certificate (section 3), or the browser warns.
 * Set `SVMM_ADMIN_PASSWORD` to choose the password of `admin` for the first start, and remove the line afterwards.
-. Make the certificates (section 3 explains them). The first name is the name agents and browsers use for the server, then one agent id per compute node:
+. Make the server certificate (section 3 explains the command). The name is the one agents and browsers use for the server; add the other names or addresses it is reached by:
 +
 ....
-sudo svmm-pki /etc/svmm/pki svmm.example.com svma-kvm1 svma-kvm2
-sudo sh -c 'chgrp -R svmm /etc/svmm/pki && chmod 640 /etc/svmm/pki/*.key && chmod 644 /etc/svmm/pki/*.crt'
+sudo svmm-pki init svmm.example.com --additional-server-addr 172.16.96.102
 ....
 +
-Run the permission commands through `sudo sh -c`: `/etc/svmm` is readable only by root and the `svmm` group, so your own shell cannot expand `*.key`. (`svmm-pki` of 0.5.2 writes the certificates readable by root only; the `chmod 644` makes them readable by the service, later versions do it themselves.)
+`--additional-server-addr` lists every other name or IP address by which agents or browsers reach a server node: a replica's address, a floating IP, a second name (comma separated or repeated). With replicas, put them all here (section 3, "Primary and replicas"). `svmm-pki` runs as root, so it sets the permissions itself: `server.key` is readable by the `svmm` group (the service) and every other key by root only. Nothing to `chgrp` or `chmod`. It needs `openssl`, which the package requires.
 +
-The files `server.crt`, `server.key` and `ca.crt` are used by both the web UI and the agent channel. The service refuses to start, and says which file, when it cannot read them. Keep `ca.key` and the agent files off the server once they have been handed out.
+The files `server.crt`, `server.key` and `ca.crt` are used by both the web UI and the agent channel. The service refuses to start, and says which file, when it cannot read them. Delete the agent files (`<id>.key`) from the server once they have been installed on the nodes; `ca.key` stays for the next `svmm-pki agent`.
 . Start it and open `https://svmm.example.com/` (plain HTTP on port 80 redirects there):
 +
 ....
@@ -84,7 +83,7 @@ sudo zypper install svmm-agent
 Install and start libvirt on the node first (`libvirtd`, or the modular `virtqemud` daemons of SLES 16). The agent only needs libvirt to be reachable; it does not choose a daemon for you. `vhostmd` is recommended, not required.
 
 [arabic]
-. Copy `svma-kvm1.crt`, `svma-kvm1.key` and `ca.crt` from the server to the node and install them:
+. On the server, make the certificate of this node (`sudo svmm-pki agent kvm1`, see section 3), then copy `svma-kvm1.crt`, `svma-kvm1.key` and `ca.crt` from `/etc/svmm/pki/` on the server to the node and install them:
 +
 ....
 sudo install -m 0644 svma-kvm1.crt /etc/svmm-agent/pki/agent.crt
@@ -247,7 +246,7 @@ In production (a release) the server speaks HTTPS itself. Nothing has to run in 
 |`false` |`PORT` serves plain HTTP, nothing is redirected |trying it out on a closed network. *Never for a real installation*: passwords, session cookies and API tokens cross the network in clear
 |===
 
-*With `WEB_TLS=true`* you need a certificate and key for the name browsers use. By default the server reads the same `server.crt` and `server.key` as the agent channel (section 3 makes them), so one certificate serves both. To use another one, set `WEB_TLS_CERT` and `WEB_TLS_KEY`. The name in the certificate must be the one in the address bar: `dev-pki.sh /etc/svmm/pki lab.local ...` makes a certificate for `lab.local` (and `localhost`, `127.0.0.1`).
+*With `WEB_TLS=true`* you need a certificate and key for the name browsers use. By default the server reads the same `server.crt` and `server.key` as the agent channel (section 3 makes them), so one certificate serves both. To use another one, set `WEB_TLS_CERT` and `WEB_TLS_KEY`. The name in the certificate must be the one in the address bar: `svmm-pki init lab.local --additional-server-addr lab.internal` makes a certificate for `lab.local` and `lab.internal` (and `localhost`, `127.0.0.1`).
 
 Then:
 
@@ -367,16 +366,36 @@ It takes the same `-tls-cert`, `-tls-key` and `-tls-ca` flags as the agent.
 
 == 3. Certificates for the agent channel (mutual TLS) [[certificates-for-the-agent]]
 
-Until the `svmm pki` and `svmm-agent enroll` commands exist (planned), you make the certificates yourself. `SVMM/scripts/dev-pki.sh` does it with `openssl` only:
+Until the `svmm pki` and `svmm-agent enroll` commands exist (planned), you make the certificates with `svmm-pki` (`SVMM/scripts/dev-pki.sh` in the source), which needs `openssl` only. Run it with `sudo` on the SVMM server. `svmm-pki help` lists everything.
 
 ....
-# on the server (or any trusted machine): CA, server certificate, one certificate per agent
-scripts/dev-pki.sh /etc/svmm/pki server.example.com svma-kvm1 svma-kvm2
+# once: the CA (if missing) and the server certificate
+sudo svmm-pki init svmm.example.com --additional-server-addr 172.16.96.102
+
+# optional: a different certificate for the web UI (by default server.crt serves both)
+sudo svmm-pki web svmm-ui.example.com
+
+# every time you add a compute node: its certificate; the argument is the host-id, the name `hostname` prints on the node (`kvm1`); the certificate is made for the agent id `svma-kvm1`, which the agent uses by default. An agent with its own `AGENT_ID` gets that id given in full (before or when you add the host)
+sudo svmm-pki agent kvm1
+sudo svmm-pki agent svma-rack4-kvm2   # only if that agent runs with AGENT_ID=svma-rack4-kvm2
 ....
+
+Options: `--dir DIR` (default `/etc/svmm/pki`), `--force` (replace a certificate that exists; without it the command refuses, and the CA is never replaced), `--additional-server-addr ADDR` (server only, repeatable or comma separated; names and IP addresses).
+
+The web UI and the agent channel use `server.crt` by default, so one certificate serves both. They can be separate: `svmm-pki web <web-addr>` makes `web.crt` and `web.key` from the same CA, and you set `WEB_TLS_CERT=/etc/svmm/pki/web.crt` and `WEB_TLS_KEY=/etc/svmm/pki/web.key` in `/etc/svmm/svmm.conf` (the agent channel keeps `GRPC_TLS_CERT` and `GRPC_TLS_KEY`, `server.crt` and `server.key` by default). If you have a certificate from a public or company CA for the web UI, you need no command: set those two variables to its files, and the key must be readable by the `svmm` group. The agents trust only your own `ca.crt`, so the agent channel always keeps a certificate from `svmm-pki init`.
+
+*Primary and replicas.* Run `svmm-pki init` once, on the primary, and put in `--additional-server-addr` the address of every server node (the primary, each replica) and the floating IP or DNS name that moves between them, for example `sudo svmm-pki init svmm.example.com --additional-server-addr 10.0.0.11,10.0.0.12,10.0.0.100`. After a failover the agents reach whichever node is the primary and check the certificate against the name or address they dialled, so one certificate must cover all of them (the web UI address may be another one: add it too, or give the UI its own certificate with `svmm-pki web`). A replica makes no certificate of its own. Copy `server.crt`, `server.key` and `ca.crt` from `/etc/svmm/pki/` on the primary to the same place on each replica (`server.key` owned by `root:svmm`, mode 0640; the other two 0644), and `ca.key` too (see "The CA key" below). At failover, move the floating IP to the new primary (`svmm-promote take`, see link:Primary-and-replicas[Primary and replicas]); the agents reconnect by themselves and need no new certificate. If you add a node or an address later, run `svmm-pki init` again with `--force` and the complete list, copy the three files to every node and restart `svmm` there. Agent certificates stay valid, because the CA stays the same.
+
+After `svmm-pki agent` the command prints what to do with the files: copy `<id>.crt`, `<id>.key` and `ca.crt` to the node, install them as `/etc/svmm-agent/pki/agent.crt`, `agent.key` and `ca.crt`, set `SVMM_SERVER_ADDR`, start the agent. The certificate is not tied to an IP address or a machine: anyone holding `<id>.crt` and `<id>.key` can connect as that host-id from any address, so the key is the secret that makes the host. A new host needs no restart of the server. Replacing the server certificate (`--force`) does: restart `svmm`.
 
 * The server name must be the name agents use in `-server` (it goes into the certificate).
 * The agent names must be the agent ids (`svma-<hostname>` unless you set `-agent-id`): *the common name of the certificate is the agent's identity*, and the server closes the stream of an agent that sends events under any other name.
-* Server: keep `server.crt`, `server.key` and `ca.crt` in `/etc/svmm/pki/` (or point `GRPC_TLS_*` at them). *Keep `ca.key` off the agents and the server if you can*; whoever has it can create agents.
+* Server: keep `server.crt`, `server.key` and `ca.crt` in `/etc/svmm/pki/` (or point `GRPC_TLS_*` at them).
+* *The CA key* (`ca.key`): whoever has it can sign any certificate, a fake host or a server the agents would trust. `svmm-pki` keeps it readable by root only, never by the `svmm` service user, and it never goes to an agent.
+** *Back it up offline*, always (encrypted, not on a running machine). If it is lost, the only way out is a new CA and a new certificate on every host.
+** *Copy it to the replicas* (`root:root`, mode 0600, in `/etc/svmm/pki/`). This is the recommended setup: after a failover the new primary can add hosts (`svmm-pki agent`) and re-issue the server certificate (`svmm-pki init --force`). Root on a replica already holds `server.key` and the cluster cookie, so `ca.key` adds little to what it could do.
+** Or, to keep the replicas from making identities, leave it on the primary and in the backup only; after a failover, restore it to the new primary from the backup before adding a host.
+** To keep it off every server, run `svmm-pki` on a trusted machine and copy `server.crt`, `server.key` and `ca.crt` to the servers and each agent's files to its host.
 * Each agent: copy `<id>.crt` as `agent.crt`, `<id>.key` as `agent.key` (mode 600) and `ca.crt` to `/etc/svmm-agent/pki/`.
 * Certificates last 825 days. There is no renewal or revocation yet: to remove an agent, stop trusting it by replacing the CA, or block its address.
 * Check the result before starting anything: `openssl verify -CAfile ca.crt server.crt svma-kvm1.crt` must print `OK` for each file, and `openssl x509 -in svma-kvm1.crt -noout -subject` must show `CN = svma-kvm1`. The script is run from the `SVMM/` directory of the source tree; it needs nothing but `openssl`.
@@ -427,7 +446,10 @@ cd ~/workspace/svmm-agent && go build -o /tmp/svmm-agent ./cmd/svmm-agent
 
 ....
 mkdir -p ~/svmm-test && cd ~/svmm-test
-~/workspace/svmm/scripts/dev-pki.sh ~/svmm-test/pki lab.local svma-lab svma-lab-session
+D=~/workspace/svmm/scripts/dev-pki.sh
+$D init lab.local --dir ~/svmm-test/pki
+$D agent lab --dir ~/svmm-test/pki
+$D agent lab-session --dir ~/svmm-test/pki
 # pki/: ca.crt ca.key server.crt server.key svma-lab.{crt,key} svma-lab-session.{crt,key}
 ....
 
@@ -466,7 +488,7 @@ sudo /tmp/svmm-agent -agent-id svma-lab -server lab.local:1139 \
   -tls-cert $P/svma-lab-session.crt -tls-key $P/svma-lab-session.key -tls-ca $P/ca.crt
 ....
 
-A second machine (or `svmm-fake-agent`) is one more `dev-pki.sh` certificate (`scripts/dev-pki.sh ~/svmm-test/pki lab.local svma-other` adds it to the same CA) and the same flags with its own `-agent-id`.
+A second machine (or `svmm-fake-agent`) is one more `dev-pki.sh` certificate (`scripts/dev-pki.sh agent other --dir ~/svmm-test/pki` adds it to the same CA) and the same flags with its own `-agent-id`.
 
 *6. The web UI and the API.* The server serves HTTPS itself (`WEB_TLS=true`, the default): open `https://lab.local:4443`, and `http://lab.local:4000` redirects there. The certificate of step 2 is for `lab.local`, so import `ca.crt` in the browser (or use `curl --cacert`). To run the lab without TLS, set `WEB_TLS=false` (see "Web UI and HTTPS"). An API token for admin (the UI's "API tokens" page does the same):
 
