@@ -42,6 +42,9 @@ Open a host to see its connections, virtual networks and storage pools. Expand a
 
 On a system connection you can also create a storage pool (a directory, or an NFS share), and start, stop, refresh, set autostart on or delete a pool from its details. Deleting is refused while a VM has a disk in the pool; *Delete with volumes* removes its volumes first.
 
+The *Networks* page has three views. *Matrix* lists, for each virtual network, the hosts that have it (with the network's address on each) and the VMs plugged into it with their IPs. *Reachability Graph* draws each network between its hosts and VMs: a host shows the IP addresses it is reached on (those of its physical interfaces) and the address and bridge it has for that network. A network attached to a host bridge (type *bridge* or *direct*) really joins the hosts. A *NAT*, routed or isolated network, such as libvirt's `default` (`192.168.122.0/24` on `virbr0`), is private to each host: every host has its own copy with the same name and address, the VMs of different hosts do not reach each other through it, and the page says so. *Virtual networks* lists every host with its networks, for an operator (`power_user` or above): start or stop a network, *Enable autostart* or *Disable autostart* (the *Autostart* column says whether it is on, and the button says what pressing it does), delete an inactive one, and create a network on the host you choose in the form. To enable the `default` network on a host, press *Start* and then *Enable autostart* in its row. The same controls are on each host's page.
+
+
 === Creating a VM
 
 *VMs → Create VM* has two tabs that describe the same thing:
@@ -101,9 +104,45 @@ A cluster is a set of hosts where any VM can be created, started and, later, mig
 * *Errors* (a VM could not run everywhere): guest architectures, hypervisor, hardware virtualization, CPU vendor, default machine type, UEFI, virtual TPM, VNC, SPICE, disk buses, snapshots, shared directories, disk image formats and helper tools such as `swtpm`, `virtiofsd` and `qemu-img`.
 * *Warnings* (a live migration may be refused): CPU model and generation (VMs use the host CPU), hypervisor and libvirt versions.
 
+One more thing is required of *every* host, not only compared between them: a working *vhostmd* (the host metrics SAP needs, see link:SAP-workloads[SAP workloads]). A host whose agent reports vhostmd as not ready (not installed, not running, no virtio transport, a wrong channel directory) cannot join a cluster, not even an empty one, and a member whose vhostmd stops working shows as an *error* on the cluster page. A host whose agent does not report it (an older agent, a session connection) is not judged.
+
 An administrator cannot move a host into a cluster it would make inhomogeneous: the host page and `PUT /api/v1/hosts/<uuid>/cluster` (409 `incompatible_host`, with `differences`) say what differs. Fix the host (install the missing package) or put it in another cluster. Moving a host out (Unassigned) is always allowed. A host that has not reported its capabilities (an older agent) is not compared. The *Default* cluster, where new hosts wait, is not a real cluster: it has no checks, no automatic placement (create a VM there by choosing its host) and no migration, and it takes any host.
 
 The page also lists every network and storage pool of the cluster with what each host has (`GET /api/v1/clusters/<id>/resources`), and warns about two VMs with the same MAC or the same reported IP. A host page warns about a pool that is nearly full or over-committed (its volumes add up to more than its capacity; only volumes already listed count, so open a pool to include it).
+
+=== Changing the packages of a cluster's hosts (SPICE, libvirt updates and the like)
+
+SVMM does not install, update or remove anything on a host, and it does not stop you from doing it. What it does is *notice* that the hosts of a cluster have stopped being alike. This section says what to expect when you install a package that changes what libvirt or QEMU can do (SPICE, `swtpm`, `virtiofsd`, vhostmd), or run `zypper update` that upgrades libvirt or QEMU, on some hosts before the others.
+
+*When SVMM notices.* The agent reads the host's capabilities (libvirt and QEMU versions, graphics types, TPM, firmware, disk buses, helper tools, vhostmd) when it connects to the server, and sends them in its registration. They are *not* read again while the agent stays connected. After changing packages, restart libvirt and then the agent on that host, and the cluster page follows within seconds:
+
+[source,sh]
+----
+sudo systemctl restart virtqemud       # the modular libvirt daemon of SLES 16; libvirtd on older systems
+sudo systemctl restart svmm-agent
+----
+
+Until the agent reconnects, SVMM shows the old facts: an updated host still reports its old libvirt version, a host with a new package does not show the new feature. (Whether the agent reconnects by itself when libvirt is restarted was not tested; restart it.)
+
+*What the cluster page shows meanwhile.*
+
+* A different *libvirt version*, *hypervisor version* or CPU model is a *warning*: a live migration between the hosts may be refused. Live migration is not built yet, so today it is only information. This is what a rolling update looks like: warnings until the last host is updated, then nothing.
+* A different *feature* is an *error*: SPICE, VNC, virtual TPM, UEFI, snapshots, disk buses, disk image formats, shared directories, or a helper tool (`swtpm`, `virtiofsd`, `qemu-img`). The error names the hosts and says what each has ("SPICE: yes on svmmb; no on svmma"). A VM that uses that feature can be created, started and moved only where it exists.
+* Nothing is stopped or changed: VMs keep running, no host is removed from the cluster, and the errors go away by themselves when the hosts are alike again (and the agents have reconnected).
+* A host cannot be *moved into* a cluster if it would add a new error. Differences that were already there are not charged to the newcomer, so hosts can be added while the cluster is mid-update.
+
+*Examples from the lab (2026-12-23).* svmmb had the SPICE packages (`qemu-ui-spice-core`, `qemu-audio-spice`, `qemu-chardev-spice`, `qemu-hw-display-qxl`, `qemu-ui-spice-app`, `libspice-server1`) and svmma did not. SVMM does not use SPICE (its consoles are VNC), so the packages gave nothing and made svmmb impossible to add to svmma's cluster ("SPICE" differs, an error). Removing them from svmmb (`zypper remove`, then restarting `virtqemud` and `svmm-agent`) made the two hosts report identical capabilities. In the same pass vhostmd was made the same on both: it was installed on both but running only on svmmb; on svmma the `virtio` transport was enabled in `/etc/vhostmd/vhostmd.conf` and the service enabled and started. Nothing ran on either host while this was done. Removing SPICE was checked with `zypper remove --dry-run` first.
+
+*Rules of thumb.*
+
+. *Do not install optional virtualization packages on some hosts only.* Install them on every host of the cluster in the same maintenance window, or on none. A package SVMM does not use (SPICE, for one) is not worth an error.
+. *Look before you change:* `zypper --non-interactive remove --dry-run PACKAGE` and `zypper patch --dry-run` list what would go and what would be upgraded, including libvirt and QEMU.
+. *Update hosts one at a time and finish the round.* A cluster with hosts on different libvirt versions works; it is the state SVMM warns about, not one it refuses. Do not leave it that way: when migration exists, a VM may not move to an older libvirt.
+. *Empty the host first when the update restarts libvirt or QEMU.* A running VM is a QEMU process that keeps the binary it started with, so a new QEMU applies to a VM only after a full stop and start (not a reboot from inside the guest). An update that restarts the libvirt daemon makes the agent lose its connection to libvirt for a moment; it reconnects and reports the host again. _Untested with SVMM:_ this is how libvirt and QEMU are known to behave, it was not tried with a VM running on the lab hosts.
+. *Removing a package a VM needs* (SPICE while a VM has SPICE graphics, `swtpm` while a VM has a TPM) leaves the VM running but unable to start again. Check `GET /api/v1/vms` or the VM page first; the dry run does not know about VMs.
+. *After the round,* restart libvirt and the agent on each host, open the cluster page and check that no difference remains.
+
+What is not built: SVMM does not push a package set to the hosts, does not warn _before_ a package is installed, and does not re-read a host's capabilities by itself (TODO section 4).
 
 === Finding a VM by address
 

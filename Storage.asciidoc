@@ -65,7 +65,7 @@ On every host:
 * Use the server's IPv4 address in the pool when its name also resolves to IPv6: the mount helper failed with "incorrect mount option" on an IPv6 address with a scope id.
 * The NFS client packages (`nfs-client` on SUSE, `nfs-utils` on RHEL) and a route to the server; the firewall must allow outgoing 2049/tcp.
 * _Untested:_ with SELinux enforcing, QEMU may not read files on NFS until the boolean `virt_use_nfs` is on (`setsebool -P virt_use_nfs 1`). On a system without SELinux this does not apply.
-* The mount point's parent exists; libvirt creates the target directory and mounts the share when the pool starts.
+* The mount point's parent exists. The agent creates the target directory itself (it runs libvirt's pool _build_ on every start of a directory or NFS pool) and libvirt then mounts the share. An agent built before this change (0.6.0 and older; the build was added 2026-12-23 and is tried only with mocks and by hand with `virsh pool-build`, not yet in a released agent) did not, and the first start failed with `mount point ... does not exist`: create the directory by hand on such an agent.
 
 === 3.2 What to check
 
@@ -74,12 +74,28 @@ On every host:
 . Create a small volume in the pool from one host and refresh the pool on another: the volume appears on both.
 . Start a VM from an image in the pool on one host, then try to delete the volume from another host's connection: SVMM refuses and names the VM.
 
+_Tried on the lab (2026-12-23):_ two hosts (SLES 16.1) each mounted `/HANAonKVM/SVMM` of one NFS server with `nfs_version` 4 (so the mount may use any 4.x) and got `vers=4.2`; the `qemu` user wrote to the share and a chown to uid 107 worked over NFSv4 with `no_root_squash` (that server maps ids as numbers). `findmnt -t nfs4 <target>` shows the version in use. pNFS needs a server that hands out layouts (`pnfs=not configured` in `/proc/self/mountstats` means it does not); it was not in use there. No VM was started from that share yet.
+
 === 3.3 Known problems
 
 * A hung NFS server blocks reads and writes of the mount without an error. The agent does not yet put a time limit on pool operations, so a dead server can make a pool command wait. Planned: timeouts on pool operations (TODO section 4).
 * The pool form and `create_pool` take the NFS version and the owner, group and mode of the target directory (proto v0.6.0). libvirt keeps the owner, group and mode in the pool's definition but does not apply them to a share that is already mounted: on the lab the live pool still showed the share's own 0777 root:root. They help only where libvirt creates the directory. libvirt refuses a second pool with the same NFS source on a host, so one export is one pool per host.
 * A volume is created in the pool's default format; for a file pool this is qcow2. The default does not yet follow the pool type.
 * Moving a VM between hosts (live migration) is not built.
+
+=== 3.4 Limiting how much of the share SVMM may use
+
+SVMM has *no* size limit on a pool: a VM or a volume can use all the space the host sees. (Quotas per cluster and user are planned, TODO section 4 and architecture §24.7, and they will count VMs, memory and vCPUs, not bytes of a pool.) An administrator who wants to give SVMM, say, 1 TB of a larger share does it *on the NFS server*, where the data lives, and SVMM follows what the server reports:
+
+. Give SVMM its own directory (or dataset, shared folder) on the server, the one you export, and set a *hard quota* of 1 TB on it. Which tool depends on the file system of the server, for example:
+** ZFS: `zfs set quota=1T tank/HANAonKVM/SVMM` on a dataset of its own; `df` on the clients then shows 1 TB as the size.
+** XFS: a project quota on the directory, `xfs_quota -x -c 'project -s -p /HANAonKVM/SVMM 42' -c 'limit -p bhard=1t 42' /HANAonKVM` (the file system must be mounted with `prjquota`); `df` on a directory with an inheriting project quota shows the limit as the size.
+** Btrfs: `btrfs qgroup limit 1T /HANAonKVM/SVMM` (needs quotas enabled). A qgroup limit stops writes but `df` does not show it.
+** A NAS (Synology and the like): a quota on the shared folder in its own screens.
+. On every host, refresh the pool (`POST /connections/AGENT/pools/POOL/actions/refresh`, or the host page). The pool's capacity and free space are those of the mount, so *if the server's `df` shows the quota*, SVMM shows 1 TB, the "nearly full" warnings of the cluster page are judged against it, and the download from a URL stops at the free space of the pool.
+. Check it: `df -h <target path>` on a host and the pool on the host page must show the same capacity. If `df` still shows the whole share (Btrfs, or a server that does not report quotas) the limit holds, but SVMM goes on showing the full size: it cannot warn early.
+
+What a quota does not do: it does not stop SVMM from _creating_ a thin qcow2 whose size is larger than what is left. The images grow as the guests write, and a full quota ends as a write error in the guest (a VM pauses with an I/O error), not as a refusal at creation. The pool's over-commit warning (volumes that add up to more than the pool) is the early sign, and it needs the capacity to be the limited one, as above. Leave some room under the quota for snapshots and for the copies made by clone and download. _Untested:_ none of the quota set-ups above was tried against the lab server; check on a scratch directory that `df` and a write beyond the limit behave as described before you rely on it.
 
 == 4. iSCSI
 
@@ -103,7 +119,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
   $SVMM/api/v1/connections/<agent_id>/pools/default/volumes/debian.iso/download
 ----
 
-`format` is `qcow2`, `raw` or `iso`; `max_bytes` is optional. The call answers 202; follow the progress in `GET /commands` or on the host page. The agent needs `qemu-img` (package `qemu-img`) and refuses without it. In the web UI, open the host page, the storage pools card, and *Download an ISO or an image*: choose the pool from the list of pools that keep files (each shows its type, whether it is local or shared, its path and its free space), the kind of file, the address, the name of the volume and the SHA-256. Only administrators see it. SVMM does not give a pool a purpose: libvirt does not enforce one, so the names you gave your pools (ISOs, images, drives) are only names, and any kind of file can go in any pool that keeps files. Only the technical limit applies (a pool of logical volumes or iSCSI cannot take a file). The pools table says for each pool whether it is *local* or *shared*. On a shared pool (NFS) the file is seen by every host that mounts it, so download it once, from one host.
+`format` is `qcow2`, `raw` or `iso`; `max_bytes` is optional. The call answers 202; follow the progress in `GET /commands` or on the host page. The agent needs `qemu-img` (package `qemu-img`) and refuses without it. In the web UI there are two places. On the *cluster page*, under the pools table, *Download an ISO or an image* lists where a file can go: a *shared* pool (NFS) appears *once*, however many hosts mount it (pools with the same type and source are one storage, even under different names), and the server chooses one connected host that has it active to fetch the file (the first by name); a *local* pool appears once per host, since the file exists only there. The page says which host does the work. Only a system connection that is up with libvirt working is offered. On the *host page*, in the storage pools card, the same form is limited to that host's pools: choose the pool from the list of pools that keep files (each shows its type, whether it is local or shared, its path and its free space), the kind of file, the address, the name of the volume and the SHA-256. Only administrators see it. SVMM does not give a pool a purpose: libvirt does not enforce one, so the names you gave your pools (ISOs, images, drives) are only names, and any kind of file can go in any pool that keeps files. Only the technical limit applies (a pool of logical volumes or iSCSI cannot take a file). The pools table says for each pool whether it is *local* or *shared*. On a shared pool (NFS) the file is seen by every host that mounts it, so download it once, from one host.
 
 Images are untrusted input, so the agent is strict (architecture section 21.30):
 
