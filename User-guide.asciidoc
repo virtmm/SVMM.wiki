@@ -56,6 +56,8 @@ VNC must listen on `127.0.0.1` (the template does this): the console only relays
 
 === Working with a VM
 
+The VM page has a header that is always there (name, state and the actions: start, stop, reboot and the like, *Console*, and a *More* menu with the console in a new window, *Clone* and *Delete*) and a menu on the left with one section at a time: *Summary* (state, host, cluster, usage, the disks and network interfaces, how the VM boots, *Needs attention* with what to look at first, and the recent actions), *Hardware* (disks, CD-ROMs, network interfaces, shared directories and host devices, each with its own buttons), *Options* (the settings; *Edit settings and boot order* changes them), *Snapshots* and *Advanced* (the XML and removing the definition). Each section has its own address (`?tab=hardware` and so on), so a link opens it.
+
 Open a VM from the list. From its page you can:
 
 * *Power*: start, shut down, force off, reboot, pause, resume. Only what the current state allows is offered.
