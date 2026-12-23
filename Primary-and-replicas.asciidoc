@@ -41,7 +41,7 @@ The scripts in `SVMM/scripts/` use two different folders only because they let *
 |Erlang cookie |the same secret on every node (`ERLANG_COOKIE`)
 |Network between nodes |one port, `9100/tcp` (`CLUSTER_PORT`, the same on every node), open only between the server nodes
 |Certificates |recommended: one cluster certificate per node, `svmm-pki node` (section <<cluster-tls,Encrypt the cluster link>>)
-|Names |the primary's node name must be `primary@<its IP>`; replicas look for exactly that
+|Names |the primary's node name must be `primary@<its IP>`; replicas look for exactly that. `SERVER_IP` is an address (a name, or an IP without DNS) *without a port*: replicas reach it on `CLUSTER_PORT` (9100), agents on `GRPC_PORT` (1139), and svmm refuses `SERVER_IP=10.0.0.1:9100` with the setting to write instead
 |Time |clocks kept in sync (NTP)
 |===
 

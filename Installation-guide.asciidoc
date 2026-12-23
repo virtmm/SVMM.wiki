@@ -43,7 +43,7 @@ The package:
 
 * creates the system user `svmm` (the service does not run as root; it may bind ports 80 and 443 through `CAP_NET_BIND_SERVICE`);
 * installs the release, with its own Erlang runtime, in `/usr/lib/svmm`, and the commands `svmm`, `svmm-promote` and `svmm-pki`;
-* installs the defaults as `/usr/etc/svmm/svmm.conf` (openSUSE UsrEtc: this path belongs to the package, can be read-only on an immutable system, and is replaced on every update, so *you never edit it*) and the server reads them from there. On the first installation only, it creates `/etc/svmm/svmm.conf` with a generated `SECRET_KEY_BASE` and `ERLANG_COOKIE`. That file is yours: it overrides the defaults key by key and an upgrade never replaces it;
+* installs the defaults as `/usr/etc/svmm/svmm.conf` (openSUSE UsrEtc: this path belongs to the package, can be read-only on an immutable system, and is replaced on every update, so *you never edit it*) and the server reads them from there. It does *not* create `/etc/svmm/svmm.conf`: you copy the shipped file there and edit the copy (step 1 below). The copy is yours: it overrides the defaults key by key and an upgrade never replaces it. The shipped file has placeholders for the two secrets, `ERLANG_COOKIE` and `SECRET_KEY_BASE` (`REPLACE_WITH_A_SECRET`); the release refuses to start while one is left, or while the copy is missing, and says what to run;
 * keeps the database in `/var/lib/svmm/ekv`;
 * opens the firewall for the web UI (`svmm`: 80 and 443) and the agents (`svmm-agent`: 1139), in the default zone, when firewalld is running. It changes nothing else and never opens the replica ports (see below);
 * recommends `firewalld` (optional). `vhostmd` (SAP workloads) is recommended by the agent package, not by the server: it runs on the hosts that run the VMs.
@@ -51,7 +51,15 @@ The package:
 The service is *not* started by the installation: it needs your address and the certificates first.
 
 [arabic]
-. Tell it its own address and host name. Change settings in `/etc/svmm/svmm.conf`, never in `/usr/etc` (values are read literally without quotes: do not use quotes around values). Add only the settings you change; each one replaces the shipped default of the same name. To start from the whole shipped file instead, copy it first (`sudo sh -c 'cat /usr/etc/svmm/svmm.conf >> /etc/svmm/svmm.conf'` keeps the generated secrets), then edit the copy:
+. Copy the shipped settings and give the copy its secrets (the second command replaces both placeholders with random values):
++
+....
+sudo install -m 0640 -g svmm /usr/etc/svmm/svmm.conf /etc/svmm/svmm.conf
+sudo sed -i "s/^ERLANG_COOKIE=REPLACE_WITH_A_SECRET/ERLANG_COOKIE=$(openssl rand -hex 32)/; s/^SECRET_KEY_BASE=REPLACE_WITH_A_SECRET/SECRET_KEY_BASE=$(openssl rand -hex 64)/" /etc/svmm/svmm.conf
+....
++
+Keep the file `root:svmm 0640`: it holds the secrets. Use the same `ERLANG_COOKIE` and `SECRET_KEY_BASE` on every node of the cluster.
+. Tell it its own address and host name, in `/etc/svmm/svmm.conf` (`sudoedit /etc/svmm/svmm.conf`), never in `/usr/etc` (values are read literally without quotes: do not use quotes around values). Settings can also go in drop-ins, `/etc/svmm/svmm.conf.d/*.conf`:
 * Set `SERVER_IP` to the address of this host, or to the floating IP if you use one (the node is then `primary@<address>`). A machine runs one primary: a second one (a development server, for example) has the same node name and the service will not start.
 * Set `PHX_HOST` to the host name or domain browsers use to access the UI (e.g. `PHX_HOST=svmm.example.com` or `PHX_HOST=lab.local`). Without this, Phoenix LiveView origin checks reject WebSocket connections with HTTP 403 Forbidden, and the UI displays *"We can't find the internet"*.
 * To reach the UI by more than one name (a `.local` name on the LAN and another through a VPN, or the server's IP address), list the others in `PHX_HOST_ALIASES`, comma separated: `PHX_HOST_ALIASES=lab.internal,172.16.96.102`. An entry is a name, an IP address or a wildcard such as `*.internal` (a scheme or path is dropped; a port is kept and then only that port is accepted). Every name browsers use must also be in the server certificate (section 3), or the browser warns.
@@ -90,7 +98,7 @@ sudo install -m 0644 svma-kvm1.crt /etc/svmm-agent/pki/agent.crt
 sudo install -m 0600 svma-kvm1.key /etc/svmm-agent/pki/agent.key
 sudo install -m 0644 ca.crt        /etc/svmm-agent/pki/ca.crt
 ....
-. Create or edit `/etc/svmm-agent/agent.conf` (the agent's defaults are in `/usr/etc/svmm-agent/agent.conf`, which you do not edit; the service reads it first and your file after it, so your settings win): set `SVMM_SERVER_ADDR=svmm.example.com:1139` (the same name as in the certificate; with a floating IP, the name that points to it) and, if the node's hostname is not the one you made the certificate for, `AGENT_ID=svma-kvm1`. The common name of the certificate must be the agent id.
+. Create or edit `/etc/svmm-agent/agent.conf` (the agent's defaults are in `/usr/etc/svmm-agent/agent.conf`, which you do not edit; the service reads it first and your file after it, so your settings win): set `SVMM_SERVER_ADDR=svmm.example.com:1139` (the same name or IP address as in the server certificate; with a floating IP, that IP or the name that points to it). Without DNS, use the IP address: `SVMM_SERVER_ADDR=10.0.0.11:1139`. From svmm-agent 0.6.1 the port can be left out and is `1139`; 0.6.0 and earlier need it, or they dial port 443 (the web UI) and never connect and, if the node's hostname is not the one you made the certificate for, `AGENT_ID=svma-kvm1`. The common name of the certificate must be the agent id.
 . Start it:
 +
 ....
@@ -99,6 +107,37 @@ sudo journalctl -u svmm-agent -f
 ....
 
 The host appears in the web UI under *Hosts* within seconds. The agent needs no inbound firewall port.
+
+For SAP workloads, also start vhostmd with its virtio transport on (link:SAP-workloads[SAP workloads] explains it). The SUSE package ships with only the disk transport, so turn on the virtio one first:
+
+....
+sudo sed -i 's|<!-- <transport>virtio</transport> -->|<transport>virtio</transport>|' /etc/vhostmd/vhostmd.conf
+sudo systemctl enable --now vhostmd
+....
+
+The host page then shows vhostmd as ready. On libvirt 12 (SLES 16.1, Leap 16.1) the shipped `channel_path`, `/var/run/libvirt/qemu/channel`, is already right.
+
+[[ip-only]]
+==== Without DNS: server and agent by IP address
+
+A setup without DNS uses the IP address everywhere a name would go. Example: one machine, `10.144.74.72` (host name `svmmb`), runs the server and an agent:
+
+[arabic]
+. Server certificate for the IP (and the host name, harmless without DNS):
++
+....
+sudo svmm-pki init 10.144.74.72 --additional-server-addr svmmb
+....
++
+`svmm-pki` 0.6.0 writes the first argument as a DNS name even when it is an IP, and agents that connect by IP refuse that certificate ("IP address mismatch"). With 0.6.0, give the IP as an additional address instead: `sudo svmm-pki init svmmb --additional-server-addr 10.144.74.72 --force`, then `sudo systemctl restart svmm`. Check with `openssl x509 -in /etc/svmm/pki/server.crt -noout -ext subjectAltName`: it must show `IP Address:10.144.74.72`. An existing agent certificate stays valid: the CA is the same.
+. In `/etc/svmm/svmm.conf`: `SERVER_IP=10.144.74.72` (no port: the cluster uses `CLUSTER_PORT`, the agents `GRPC_PORT`; svmm refuses an address with a port). `PHX_HOST` can stay unset: the web UI then answers to `SERVER_IP`.
+. The agent certificate as usual: `sudo svmm-pki agent svmmb` (the id is `svma-svmmb`), installed in `/etc/svmm-agent/pki/`.
+. In `/etc/svmm-agent/agent.conf`: `SVMM_SERVER_ADDR=10.144.74.72:1139`.
+. `sudo systemctl enable --now svmm-agent`, and vhostmd as above. The agent's log says `connected to server`.
+
+Browsers open `https://10.144.74.72/` and warn until they trust `/etc/svmm/pki/ca.crt`.
+
+_Tried on svmmb (SLES 16.1, svmm and svmm-agent 0.6.0, 2026-12-23):_ the certificate reissued with the IP entry, the agent connected by IP and registered on the system connection, vhostmd ran with the virtio transport and the server reported it ready.
 
 ==== Replica (a second server)
 
@@ -110,7 +149,7 @@ sudo zypper install svmm
 ....
 
 [arabic]
-. *Use the primary's secrets.* Edit `/etc/svmm/svmm.conf` (the secrets are there) on the replica and replace the generated `ERLANG_COOKIE` and `SECRET_KEY_BASE` with the values from the primary's file. The cookie must be identical or the nodes will not talk; the secret key must be identical so browser sessions and the stored BMC passwords survive a promotion.
+. *Use the primary's secrets.* Copy the shipped settings (`sudo install -m 0640 -g svmm /usr/etc/svmm/svmm.conf /etc/svmm/svmm.conf`) and replace the two placeholders, `ERLANG_COOKIE` and `SECRET_KEY_BASE`, with the values from the primary's `/etc/svmm/svmm.conf`. The cookie must be identical or the nodes will not talk; the secret key must be identical so browser sessions and the stored BMC passwords survive a promotion.
 . *Open the cluster port, for the other node only.* The package defines the firewalld service `svmm-cluster` (9100/tcp, `CLUSTER_PORT`: the one port of the cluster link, with no epmd) but never opens it. On *both* hosts allow it from the other host's address only (with another `CLUSTER_PORT`, open that port instead, the same on both):
 +
 ....
@@ -132,7 +171,7 @@ sudo svmm-promote replica <address of this host> <address of the primary>
 
 ==== Upgrading and removing
 
-`sudo zypper update` upgrades the packages (the services are restarted by the package scripts); `/etc/svmm/svmm.conf`, `/etc/svmm-agent/agent.conf`, the certificates and the database are kept, and `/usr/etc/svmm/svmm.conf` (the defaults) is replaced by the new version's, so a setting a release adds takes effect without touching your file. An installation older than 0.5.4 keeps its complete `/etc/svmm/svmm.conf`, which still overrides the new defaults key by key. Upgrade the replicas together with the primary: the same version must run on every node. *From 0.5.x to 0.6.0* the cluster link moves from epmd (4369) and the range 9100-9155 to the single port 9100 without epmd: the nodes reach each other again only when all run 0.6.0. The package updates the firewalld service `svmm-cluster`; run `sudo firewall-cmd --reload` on every node so the running firewall uses it, and close 4369 and 9101-9155 if you opened them by hand. With 0.5.2, restart each replica (`sudo systemctl restart svmm`) after the primary restarts: it does not reconnect by itself (fixed in the next version, which retries every 5 seconds). Agents reconnect by themselves.
+`sudo zypper update` upgrades the packages (the services are restarted by the package scripts); `/etc/svmm/svmm.conf`, `/etc/svmm-agent/agent.conf`, the certificates and the database are kept (from 0.6.1 the package no longer creates `/etc/svmm/svmm.conf` on a first installation; an existing one is used as it is), and `/usr/etc/svmm/svmm.conf` (the defaults) is replaced by the new version's, so a setting a release adds takes effect without touching your file. An installation older than 0.5.4 keeps its complete `/etc/svmm/svmm.conf`, which still overrides the new defaults key by key. Upgrade the replicas together with the primary: the same version must run on every node. *From 0.5.x to 0.6.0* the cluster link moves from epmd (4369) and the range 9100-9155 to the single port 9100 without epmd: the nodes reach each other again only when all run 0.6.0. The package updates the firewalld service `svmm-cluster`; run `sudo firewall-cmd --reload` on every node so the running firewall uses it, and close 4369 and 9101-9155 if you opened them by hand. With 0.5.2, restart each replica (`sudo systemctl restart svmm`) after the primary restarts: it does not reconnect by itself (fixed in the next version, which retries every 5 seconds). Agents reconnect by themselves.
 
 Removing the package removes the firewall services from the permanent configuration (0.5.2 leaves them in the running firewall until the next reload) and keeps `/etc/svmm` (your `svmm.conf` stays or becomes `svmm.conf.rpmsave`; *removal of the settings file was not tried yet with this layout*), `/etc/svmm-agent`, `/var/lib/svmm` and the `svmm` user.
 
@@ -421,9 +460,12 @@ If a host does not appear: check `-server` includes the port, the firewall allow
 [cols=",",options="header",]
 |===
 |Symptom |Likely cause
+|`svmm: /etc/svmm/svmm.conf does not exist`, or `ERLANG_COOKIE` / `SECRET_KEY_BASE` `still has the placeholder` (the service stops instead of restarting: exit code 78) |copy and edit the settings (section 0, "Server", step 1), then `sudo systemctl restart svmm`. Running from source is not checked: it uses the development defaults
 |Cannot log in |`SVMM_ADMIN_PASSWORD` was never set; start once with it
 |UI unreachable from another machine |`LISTEN_IP` still `127.0.0.1`, or firewall
 |Redirect loop on login in production |You use `WEB_TLS=proxy` and the proxy does not set `X-Forwarded-Proto: https`; or you run `WEB_TLS=true` and open the plain port through a proxy. See "Web UI and HTTPS"
+|Agent never connects, `SVMM_SERVER_ADDR` without a port (svmm-agent 0.6.0 and earlier) |add `:1139`; the agent dialled 443
+|Agent: TLS error `IP address mismatch` (or `x509: cannot validate certificate for <IP> because it doesn't contain any IP SANs`) |the server certificate has the IP as a DNS name; reissue it, section 0, "Without DNS"
 |Agent: `connection refused` / TLS error |wrong `-server`, port closed, certificate not from the server's CA, or the server name not in the server certificate; a plain (`-insecure`) agent cannot talk to a TLS server
 |Agent: `certificate is issued to X but the agent id is Y` |issue the certificate for the agent id, or set `-agent-id X`
 |Server does not start: `the agent channel needs TLS but these files cannot be read` |create the certificates (section 3), set `GRPC_TLS_*`, or `GRPC_TLS=false` for development
