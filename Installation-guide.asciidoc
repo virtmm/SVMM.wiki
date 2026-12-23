@@ -111,14 +111,15 @@ sudo zypper install svmm
 
 [arabic]
 . *Use the primary's secrets.* Edit `/etc/svmm/svmm.conf` (the secrets are there) on the replica and replace the generated `ERLANG_COOKIE` and `SECRET_KEY_BASE` with the values from the primary's file. The cookie must be identical or the nodes will not talk; the secret key must be identical so browser sessions and the stored BMC passwords survive a promotion.
-. *Open the replica ports, for the other node only.* The package defines the firewalld service `svmm-cluster` (4369/tcp and 9100-9155/tcp, the fixed Erlang distribution range) but never opens it. On *both* hosts allow it from the other host's address only:
+. *Open the cluster port, for the other node only.* The package defines the firewalld service `svmm-cluster` (9100/tcp, `CLUSTER_PORT`: the one port of the cluster link, with no epmd) but never opens it. On *both* hosts allow it from the other host's address only (with another `CLUSTER_PORT`, open that port instead, the same on both):
 +
 ....
 sudo firewall-cmd --permanent --add-rich-rule='rule family=ipv4 source address=<the other host>/32 service name=svmm-cluster accept'
 sudo firewall-cmd --reload
 ....
 +
-Anyone who can reach these ports and has the cookie controls the node: never open them to a network.
+Anyone who can reach this port and has the cookie (and, with cluster TLS, a certificate of the cluster CA) controls the node: never open it to a network.
+. *Give it a cluster certificate (recommended).* On the primary run `sudo svmm-pki node <address of this host>`, copy the three files it names here and install them as it prints (`/etc/svmm/pki/node.crt`, `node.key`, `cluster-ca.crt`). The primary needs its own (`sudo svmm-pki node <primary address> --local`, then restart it). With both, the link between them is encrypted and only nodes of the cluster CA can join: link:Primary-and-replicas#cluster-tls[Primary and replicas, Encrypt the cluster link].
 . *Make it a replica of the primary.* `svmm-promote` sets `NODE_ROLE=replica`, `NODE_NAME=replica@<this host>` and `SERVER_IP=<primary>` in `svmm.conf`, then starts the service:
 +
 ....
@@ -131,7 +132,7 @@ sudo svmm-promote replica <address of this host> <address of the primary>
 
 ==== Upgrading and removing
 
-`sudo zypper update` upgrades the packages (the services are restarted by the package scripts); `/etc/svmm/svmm.conf`, `/etc/svmm-agent/agent.conf`, the certificates and the database are kept, and `/usr/etc/svmm/svmm.conf` (the defaults) is replaced by the new version's, so a setting a release adds takes effect without touching your file. An installation older than 0.5.4 keeps its complete `/etc/svmm/svmm.conf`, which still overrides the new defaults key by key. Upgrade the replicas together with the primary: the same version must run on every node. With 0.5.2, restart each replica (`sudo systemctl restart svmm`) after the primary restarts: it does not reconnect by itself (fixed in the next version, which retries every 5 seconds). Agents reconnect by themselves.
+`sudo zypper update` upgrades the packages (the services are restarted by the package scripts); `/etc/svmm/svmm.conf`, `/etc/svmm-agent/agent.conf`, the certificates and the database are kept, and `/usr/etc/svmm/svmm.conf` (the defaults) is replaced by the new version's, so a setting a release adds takes effect without touching your file. An installation older than 0.5.4 keeps its complete `/etc/svmm/svmm.conf`, which still overrides the new defaults key by key. Upgrade the replicas together with the primary: the same version must run on every node. *From 0.5.x to 0.6.0* the cluster link moves from epmd (4369) and the range 9100-9155 to the single port 9100 without epmd: the nodes reach each other again only when all run 0.6.0. The package updates the firewalld service `svmm-cluster`; run `sudo firewall-cmd --reload` on every node so the running firewall uses it, and close 4369 and 9101-9155 if you opened them by hand. With 0.5.2, restart each replica (`sudo systemctl restart svmm`) after the primary restarts: it does not reconnect by itself (fixed in the next version, which retries every 5 seconds). Agents reconnect by themselves.
 
 Removing the package removes the firewall services from the permanent configuration (0.5.2 leaves them in the running firewall until the next reload) and keeps `/etc/svmm` (your `svmm.conf` stays or becomes `svmm.conf.rpmsave`; *removal of the settings file was not tried yet with this layout*), `/etc/svmm-agent`, `/var/lib/svmm` and the `svmm` user.
 

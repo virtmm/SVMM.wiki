@@ -14,14 +14,14 @@ SVMM keeps its state (clusters, hosts, VM definitions, users, API tokens, audit)
 There is *no automatic failover*. If the primary dies, a person decides to promote a replica (section 5). This is deliberate: SVMM cannot tell a dead primary from one that is alive but unreachable, and two primaries would corrupt the data.
 
 ____
-*Installed from the packages (SLES 16, Leap 16)?* The defaults are in `/usr/etc/svmm/svmm.conf` (not edited) and your settings in `/etc/svmm/svmm.conf`, the service is `systemctl enable --now svmm`, and the fixed distribution range, the cookie and the firewall service `svmm-cluster` are already provided. Follow "Replica (a second server)" in the link:Installation-guide[Installation guide], section 0; the rest of this page explains how it works and how to take over.
+*Installed from the packages (SLES 16, Leap 16)?* The defaults are in `/usr/etc/svmm/svmm.conf` (not edited) and your settings in `/etc/svmm/svmm.conf`, the service is `systemctl enable --now svmm`, the cluster port (`CLUSTER_PORT`, 9100), the cookie and the firewall service `svmm-cluster` are already provided, and `svmm-pki node` makes the certificates of the encrypted cluster link (section <<cluster-tls,Encrypt the cluster link>>). Follow "Replica (a second server)" in the link:Installation-guide[Installation guide], section 0; the rest of this page explains how it works and how to take over.
 ____
 
 [[1-how-the-database-is-shared]]
 === 1. How the database is shared
 
 * Every node keeps its own database in its *`EKV_DATA_DIR`*: a few `shard_N.db` files (`EKV_SHARDS`, default 2) with their `-wal`/`-shm` companions.
-* The primary is the only writer. A replica connects to it over *Erlang distribution* (same cookie, `epmd` on 4369 plus the distribution ports) and receives every change, which it stores in its own directory.
+* The primary is the only writer. A replica connects to it over *Erlang distribution* (the _cluster link_: same cookie, one TCP port, `CLUSTER_PORT`, default 9100, encrypted with TLS when the nodes have their certificates) and receives every change, which it stores in its own directory.
 * A replica therefore always holds a complete, recent copy. Promotion needs *no data movement*: you stop the primary and start the replica's own directory as a primary.
 * Only the stored state is copied. Live information (which agents are online, VM power state, usage, listed volumes) lives in memory on the primary and is rebuilt when the agents reconnect to the new primary, which takes a few seconds.
 * The copy can lag. A write the primary accepted just before it died may not have reached the replica. Treat promotion after a crash as "the last moments may be missing".
@@ -39,23 +39,26 @@ The scripts in `SVMM/scripts/` use two different folders only because they let *
 |===
 |Software |the same SVMM version on every node (link:Installation-guide[Installation guide])
 |Erlang cookie |the same secret on every node (`ERLANG_COOKIE`)
-|Network between nodes |`4369/tcp` (epmd) and a fixed range for distribution, e.g. `9100-9155/tcp`
+|Network between nodes |one port, `9100/tcp` (`CLUSTER_PORT`, the same on every node), open only between the server nodes
+|Certificates |recommended: one cluster certificate per node, `svmm-pki node` (section <<cluster-tls,Encrypt the cluster link>>)
 |Names |the primary's node name must be `primary@<its IP>`; replicas look for exactly that
 |Time |clocks kept in sync (NTP)
 |===
 
-Fix the distribution port range on every node, or the firewall cannot be configured:
+The release (the package, `bin/svmm`) runs without epmd: the service listens on `CLUSTER_PORT` and reaches the other nodes on the same port, so the value must be the same everywhere. The commands that talk to the running service (`svmm stop`, `rpc`, `remote`) open no port. Open the port to the other server nodes only, for example with a zone that has their addresses as sources:
 
 ....
-ELIXIR_ERL_OPTIONS="-kernel inet_dist_listen_min 9100 inet_dist_listen_max 9155"
-....
-
-....
-sudo firewall-cmd --permanent --add-port=4369/tcp --add-port=9100-9155/tcp
+sudo firewall-cmd --permanent --new-zone=svmm
+sudo firewall-cmd --permanent --zone=svmm --add-source=10.0.0.12   # every other SVMM node
+sudo firewall-cmd --permanent --zone=svmm --add-service=svmm-cluster
 sudo firewall-cmd --reload
 ....
 
-Keep these ports to the server network: Erlang distribution gives full control of a node to anyone with the cookie.
+Keep the port to the server network: Erlang distribution gives full control of a node to anyone who gets through, which without TLS means anyone with the cookie.
+
+*Another port.* When 9100 is taken on a machine, choose another port and set it on *every* node, in `/etc/svmm/svmm.conf`: `CLUSTER_PORT=9200`. The firewalld service `svmm-cluster` says 9100, so open the port you chose instead (`sudo firewall-cmd --permanent --zone=svmm --add-port=9200/tcp`), then restart svmm on every node. A node on another port than the primary cannot join: its log says "nothing listens on <primary>:<port> ... CLUSTER_PORT differs between the nodes". svmm refuses to start when the port is in use: "CLUSTER_PORT 9100 is in use already (sudo ss -tlnp 'sport = :9100' shows by what)".
+
+The development scripts (`svmm_server.sh`, `PRIMARY.sh`, `REPLICA.sh`) run from source with epmd and any free port in 9100-9155, so that a primary and a replica fit on one machine.
 
 [[3-create-the-primary]]
 === 3. Create the primary
@@ -145,7 +148,7 @@ A replica that becomes primary must be able to serve agents and users immediatel
 
 Read this before you add a replica or keep copies of the database.
 
-*Joining.* A replica is accepted when it has the Erlang cookie (`ERLANG_COOKIE`) and can reach the primary's distribution ports (`4369/tcp` and the range you fixed). *Nobody approves it and the primary keeps no list of allowed replicas.* From the moment it connects, it receives every write. The same copy exists in the `shard_N.db` files of `EKV_DATA_DIR` and in every backup of that directory; they are plain SQLite and are not encrypted by SVMM.
+*Joining.* A replica is accepted when it can reach the primary's `CLUSTER_PORT`, has the Erlang cookie (`ERLANG_COOKIE`) and, with cluster TLS, shows a certificate of the cluster CA (section <<cluster-tls,Encrypt the cluster link>>). *Nobody approves it and the primary keeps no list of allowed replicas.* From the moment it connects, it receives every write. The same copy exists in the `shard_N.db` files of `EKV_DATA_DIR` and in every backup of that directory; they are plain SQLite and are not encrypted by SVMM.
 
 *What is in the copy.*
 
@@ -161,12 +164,122 @@ Read this before you add a replica or keep copies of the database.
 *The cookie is the weak point.* Whoever has it can run any code on the primary, not only copy data: read its configuration (including `SECRET_KEY_BASE`), create an admin or issue a token. Treat it like a root password:
 
 * generate it with `openssl rand -base64 32`, one per installation, and keep it out of repositories and tickets;
-* open `4369/tcp` and the distribution range only between the server nodes (firewall), never to agents, users or the internet;
+* turn on cluster TLS (section <<cluster-tls,Encrypt the cluster link>>): then the cookie alone is not enough, a node also needs a key signed by the cluster CA;
+* open `CLUSTER_PORT` only between the server nodes (firewall), never to agents, users or the internet;
 * keep `/etc/svmm.conf` and `/etc/svmm.primary.conf` readable by root and the service user only (`chmod 600`);
 * encrypt the disk or volume that holds `EKV_DATA_DIR` and its backups;
 * change the cookie (on every node, with a restart) when a replica machine or a backup is lost or retired. Rotate `SECRET_KEY_BASE` too if it was on that machine; stored BMC passwords then have to be entered again.
 
-*Not there yet* (planned, see `SVMM/TODO.md` section 6 and architecture §10.4): an allowlist of replica node names on the primary, TLS with client certificates for Erlang distribution (so a stolen cookie is not enough to join), approval of a new replica, and a fencing key kept off the replicas (`FENCING_KEY`).
+*Not there yet* (planned, see `SVMM/TODO.md` section 6 and architecture §10.4): an allowlist of replica node names on the primary (today any certificate of the cluster CA joins, from any address: the certificate is not tied to the node's IP), approval of a new replica, revocation of a node certificate (today: a new cluster CA), and a fencing key kept off the replicas (`FENCING_KEY`).
+
+[[cluster-tls]]
+=== Encrypt the cluster link (TLS)
+
+Without TLS the cluster link is plain TCP: anyone on the path reads the database as it is replicated, and the cookie is the only thing that lets a node in. With TLS (from SVMM 0.6.0) the link is encrypted, and both ends must show a certificate signed by the *cluster CA*, on top of the cookie.
+
+* The cluster CA (`/etc/svmm/pki/cluster-ca.crt`, `cluster-ca.key`) is separate from the CA of the agents (`ca.crt`): an agent's key, or the server's agent-channel key, cannot join the cluster. `svmm-pki node` makes it the first time it is used.
+* Each node has its own certificate, `/etc/svmm/pki/node.crt` and `node.key` (`root:svmm 0640`), made on the primary with `sudo svmm-pki node <address of the node>`. It covers that address, `127.0.0.1`, `localhost`, the `FLOATING_IP` of the configuration (the node that is primary answers on it) and every `--additional-node-addr`.
+* The address is the host part of the node's name: for the primary `SERVER_IP` (or `DNS_CLUSTER_QUERY`), with a floating IP that IP; for a replica the address in its `NODE_NAME` (`svmm-promote replica` writes `replica@<this host>`). A node that connects checks that the certificate of the other node covers the address it dialled.
+* `CLUSTER_TLS` decides: `auto` (the default) uses TLS when `node.crt` exists, `on` refuses to start without it, `off` never uses it. `CLUSTER_TLS_CERT`, `CLUSTER_TLS_KEY` and `CLUSTER_TLS_CA` change the paths.
+* *Every node must do the same.* A node with TLS and a node without cannot reach each other. So give every node its certificate first, then restart them all.
+* `svmm stop`, `svmm rpc` and `svmm remote` use the same certificate to reach the local service: run them as root (or as the `svmm` user).
+
+The startup log of every node says what it runs with (`journalctl -u svmm -b | grep 'Cluster link'`):
+
+....
+  Cluster link:     TLS (/etc/svmm/pki/node.crt, CA /etc/svmm/pki/cluster-ca.crt; valid until 2029-03-27); only nodes with a certificate of that CA can join
+    server-to-server: Erlang distribution on 10.0.0.11, port 9100 (CLUSTER_PORT; no epmd)
+....
+
+==== A new cluster, with TLS from the start
+
+On the primary (10.0.0.11 in the example, floating IP 10.0.0.100 set as `FLOATING_IP` in its `svmm.conf`):
+
+[arabic]
+. Make the primary's own certificate and install it for itself:
++
+....
+sudo svmm-pki node 10.0.0.11 --local
+....
++
+It prints what the certificate covers (here 10.0.0.11, 10.0.0.100, 127.0.0.1, localhost). Without `FLOATING_IP` in the configuration, add the floating IP with `--additional-node-addr 10.0.0.100`.
+. Restart svmm (`sudo systemctl restart svmm`) and check the log line `Cluster link: TLS`.
+. Back up `/etc/svmm/pki/cluster-ca.key` offline, with `ca.key`. Never put it on an agent.
+
+Then add each replica as below.
+
+==== Add a replica
+
+On the primary, for the replica 10.0.0.12:
+
+[arabic]
+. `sudo svmm-pki node 10.0.0.12`. It writes `node-10.0.0.12.crt` and `node-10.0.0.12.key` and prints the steps below, with the paths filled in.
+. Copy three files to the replica (the key is secret: `scp`, never e-mail): `/etc/svmm/pki/node-10.0.0.12.crt`, `node-10.0.0.12.key` and `cluster-ca.crt`.
+
+On the replica, after the steps of section 4 (or of "Replica (a second server)" in the link:Installation-guide[Installation guide]):
+
+[arabic, start=3]
+. Install them where svmm looks for them:
++
+....
+sudo install -d -m 0755 /etc/svmm/pki
+sudo install -m 0644 node-10.0.0.12.crt /etc/svmm/pki/node.crt
+sudo install -m 0640 -g svmm node-10.0.0.12.key /etc/svmm/pki/node.key
+sudo install -m 0644 cluster-ca.crt /etc/svmm/pki/cluster-ca.crt
+....
++
+If this replica may be promoted and should add nodes then, copy `cluster-ca.key` too (`sudo install -m 0600 cluster-ca.key /etc/svmm/pki/`), as for `ca.key` (link:Installation-guide#certificates-for-the-agent[Installation guide, section 3]).
+. Leave `CLUSTER_TLS` unset (`auto`), or set `CLUSTER_TLS=on`, which refuses to start without the files.
+. Open `CLUSTER_PORT` between the two machines (section 2), on both.
+. `sudo systemctl restart svmm`, then `journalctl -u svmm -b | grep 'Cluster link'`: `Cluster link: TLS`, then `Cluster link: connected to primary@10.0.0.11 (TLS)`.
+. Delete the copies of the key from temporary places.
+
+==== Turn TLS on in a running cluster
+
+The nodes cannot talk while some have TLS and others not, so the replicas are disconnected from the first restart to the last (minutes). Nothing is lost: a replica catches up when it joins again.
+
+[arabic]
+. On the primary: `sudo svmm-pki node <primary address>` for itself (*without* `--local` yet, or the primary turns TLS on at its next restart, whenever that is), and `sudo svmm-pki node <replica address>` for each replica.
+. Install the replica files on each replica (steps 3 and 4 above). With `auto`, the replica uses TLS from its next start, so do not restart it yet.
+. On the primary install its own files: `sudo install -m 0644 /etc/svmm/pki/node-<primary address>.crt /etc/svmm/pki/node.crt` and `sudo install -m 0640 -g svmm /etc/svmm/pki/node-<primary address>.key /etc/svmm/pki/node.key`.
+. Restart the primary, then each replica: `sudo systemctl restart svmm`.
+. Check every log: `Cluster link: TLS`, and on each replica `connected to primary@...`.
+
+To go back, set `CLUSTER_TLS=off` on every node and restart them all.
+
+==== When a node cannot join
+
+The errors are said in words, not as an Erlang `pang`:
+
+* *At start*, `svmm` refuses when the files are wrong, before the VM starts. The messages go to the journal (`journalctl -u svmm -b`):
++
+[cols=",",options="header",]
+|===
+|Message |What to do
+|`/etc/svmm/pki/node.crt does not exist ...` (with `CLUSTER_TLS=on`, or `auto` when only the key or the CA is missing) |install the files that `svmm-pki node` made on the primary, or set `CLUSTER_TLS=off` on every node
+|`/etc/svmm/pki/node.key is not readable by the user ...` |the key must be `root:svmm 0640`; run `svmm stop`, `rpc` and `remote` as root
+|`CLUSTER_TLS must be auto, on or off` |fix the value
+|`CLUSTER_PORT must be between 1024 and 65535` / `CLUSTER_PORT 9100 is in use already` |choose another port, the same on every node
+|===
+* *A replica that runs but is not connected* checks why 15 seconds after it starts (or loses the primary), then every minute, and logs the cause once (again after 10 minutes if it lasts), as `Cluster link: this replica cannot join primary@<address>: ...`:
++
+[cols=",",options="header",]
+|===
+|The log says |Cause and fix
+|`nothing listens on <primary>:9100 (connection refused)` |svmm is stopped on the primary, `SERVER_IP` here is not the primary's address, or `CLUSTER_PORT` differs between the nodes
+|`cannot reach <primary>:9100 (no answer (timeout))` |a firewall: open `CLUSTER_PORT` on the primary for this node
+|`the name ... does not resolve` |fix `SERVER_IP` / `DNS_CLUSTER_QUERY`, or DNS
+|`the primary refused this node's certificate (unknown_ca ...)` |this node's certificate was not made by the primary's cluster CA (or it expired): make it on the primary with `svmm-pki node <this node's address>` and install it
+|`this node does not trust the certificate of the primary` |this node has another `cluster-ca.crt` than the primary: copy the primary's
+|`the primary's certificate does not cover <address>` |remake the primary's certificate with that address: `sudo svmm-pki node <address> --local --force` (and `--additional-node-addr` for its other addresses), restart the primary
+|`this node uses cluster TLS but the primary does not` / `the primary uses cluster TLS and this node does not` |give the node that has none its certificate, or `CLUSTER_TLS=off` on every node
+|`the network and TLS work, but the node at <primary> refused this one after them` |the `ERLANG_COOKIE` differs, or the node at that address is not a primary
+|===
+* *On the primary*, a node without a good certificate leaves a notice from Erlang's TLS in its journal, such as `TLS server: In state certify ... Fatal - Unknown CA` or `no_client_certificate_provided`. The replica's log says what to do.
+
+==== Renew or replace a node certificate
+
+Certificates last 825 days; the startup line shows the date and warns 30 days before. On the primary run `sudo svmm-pki node <address> --force` (add `--local` for the primary itself), install the new files on that node as above and restart svmm there. The other nodes keep working: they trust the CA, not a particular certificate. There is no revocation yet: a node certificate whose key may have leaked stays valid until it expires, unless you make a new cluster CA (move `cluster-ca.*` away, make every node's certificate again and restart all nodes).
 
 [[5-move-the-primary-to-a-replica-promotion]]
 === 5. Move the primary to a replica (promotion)
@@ -256,7 +369,7 @@ Settings can come from `svmm.conf` instead of the environment (every file that e
 [cols=",",options="header",]
 |===
 |Symptom |Cause
-|Replica: `Node.list()` is empty |wrong `DNS_CLUSTER_QUERY`, different cookie, `4369` or the distribution ports blocked, or the primary's node name is not `primary@<that IP>`
+|Replica: `Node.list()` is empty |its log says why (`Cluster link: this replica cannot join ...`, section <<cluster-tls,Encrypt the cluster link>>): wrong `SERVER_IP`/`DNS_CLUSTER_QUERY`, another cookie, `CLUSTER_PORT` blocked or different, a certificate of another CA, or the primary's node name is not `primary@<that IP>`
 |New primary refuses to start: "Another primary is already running at ..." |the node it pings (`primary@<DNS_CLUSTER_QUERY>`) is up. If that is the old primary, stop it; if you copied the replica's config, check `DNS_CLUSTER_QUERY`
 |Replica starts and "wipes" files |its copy was older than 7 days (stale). Expected: it resyncs from the primary
 |New primary: everything offline |agents have not reconnected yet, or they still point at the old address
@@ -278,7 +391,7 @@ SVMM always runs as a *distributed node with long names*, so replicas can join. 
 
 Consequences:
 
-* The node opens `epmd` (`4369/tcp`) and one distribution port. With the default name and no `DNS_CLUSTER_QUERY` it is only useful on one machine (`127.0.0.1`): for a real cluster set `DNS_CLUSTER_QUERY` to the primary's address, or `NODE_NAME`.
+* The node listens on one port, `CLUSTER_PORT` (9100), and uses no epmd (when started from source, by `mix` or `iex`, it uses epmd on 4369 and any free port). With the default name and no `DNS_CLUSTER_QUERY` it is only useful on one machine (`127.0.0.1`): for a real cluster set `DNS_CLUSTER_QUERY` to the primary's address, or `NODE_NAME`.
 * Long names need an IP or a fully qualified name; a short host name is refused.
 * A name is unique per machine: a second instance on the same machine fails to start unless you give it another `NODE_NAME`.
 * Anyone with the cookie controls the node. Without `ERLANG_COOKIE` the node uses `~/.erlang.cookie`, random per machine, so nodes on different machines will not connect until all have the same `ERLANG_COOKIE`.
