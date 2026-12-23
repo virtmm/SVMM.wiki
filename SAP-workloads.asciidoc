@@ -133,7 +133,7 @@ _Tried on the lab (openSUSE Leap 16.1, 2026-12-15):_ the report read the install
 
 === 4.2 Asking for it
 
-The create form (*Tuning* section) and `POST /api/v1/vms` take the same settings. NUMA cells are REST only on the create form; the *Edit* form of an existing VM (*Settings*, *Tuning*) and `PATCH /api/v1/vms/<agent>/<uuid>/settings` change all of the tuning later, NUMA cells included, and apply it at the next start. Pinning, huge pages and locked memory need a system connection: the scheduler only uses a system connection for such a VM, and says so when a host has none. A VM with huge pages is only placed on a host that has reserved enough of them (`vm.nr_hugepages` for 2 MiB pages, or `hugepages=` on the kernel command line for 1 GiB): the scheduler compares the reserved total of that size with the VM's memory, ignores a host that did not report its topology, and says how many pages the host has when it refuses. Pages that other running VMs hold are not subtracted, so reserve enough for every VM that runs at once. `locked_memory` together with huge pages is refused (huge pages are never swapped, so it adds nothing); on the lab a VM with both crashed at start-up (`qemu_thread_create: Resource temporarily unavailable`) twice in about 20 starts, and its locked memory came within 17 MB of libvirt's 2 GiB limit once. That link is likely but was not proven.
+The create form (*Tuning* section) and `POST /api/v1/vms` take the same settings. NUMA cells are REST only on the create form; the *Edit* form of an existing VM (*Settings*, *Tuning*) and `PATCH /api/v1/vms/<agent>/<uuid>/settings` change all of the tuning later, NUMA cells included, and apply it at the next start. Pinning, huge pages and locked memory need a system connection: the scheduler only uses a system connection for such a VM, and says so when a host has none. A VM with huge pages is only placed on a host that has reserved enough of them (`vm.nr_hugepages` for 2 MiB pages, or `hugepages=` on the kernel command line for 1 GiB): the scheduler compares the reserved total of that size with the VM's memory, ignores a host that did not report its topology, and says how many pages the host has when it refuses. The pages of the other VMs defined on the host are counted too (section 4.3), so reserve enough for every huge-page VM on the host, running or not. `locked_memory` together with huge pages is refused (huge pages are never swapped, so it adds nothing); on the lab a VM with both crashed at start-up (`qemu_thread_create: Resource temporarily unavailable`) twice in about 20 starts, and its locked memory came within 17 MB of libvirt's 2 GiB limit once. That link is likely but was not proven.
 
 ....
 curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -142,16 +142,52 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/jso
        "tuning":{"sockets":1,"cores":4,"threads":2,
          "vcpu_pins":[{"vcpu":0,"host_cpus":"4"}],"emulator_cpus":"0-1",
          "numa_cells":[{"id":0,"vcpus":"0-7","memory_mib":16384,"host_node":0}],
-         "hugepage_kib":1048576,"locked_memory":true,"no_balloon":true,"vhostmd":true}}}' \
+         "hugepage_kib":1048576,"no_balloon":true,"vhostmd":true}}}' \
   https://svmm.example.com:4443/api/v1/vms
 ....
 
 `uuid` is optional. When set, it is the VM's identity: the agent writes it on the domain (the guest sees it as its SMBIOS system UUID) and refuses to define the VM when a domain with that UUID already exists on the host. When `host_uuid` and `cluster_id` are both given, the host must be in that cluster.
+
+=== 4.3 What a VM holds, and what is refused
+
+Pinned resources are exclusive. SVMM reads what each VM holds from its saved definition, so VMs made from raw XML or with `virsh` count too, and every VM defined on the host counts, running or not (as memory does):
+
+* a host CPU that a vCPU is pinned to (`<vcpupin>`) belongs to that VM alone: no vCPU, emulator thread or I/O thread of another VM may be pinned to it;
+* emulator and I/O thread pins (`<emulatorpin>`, `<iothreadpin>`) are housekeeping: several VMs may share them, but not with another VM's vCPUs;
+* the huge pages of all the VMs of the host, per page size, must fit in what the host reserves;
+* a PCI device goes to one VM.
+
+A new VM (from the form, REST or raw XML) and a new tuning of an existing VM are checked against the other VMs of the host and against the VMs still being created. An automatic choice skips a host where something is taken; a host you name is refused with the reason, for example _Host CPUs 6-7 are pinned to VM hana1_ (REST `409 invalid_state`). The VM page shows, in its *Placement* row, whether the VM is *pinned to this host* (and what it holds) or *cluster-managed*; REST has it as `placement`.
+
+VMs that do not pin their vCPUs float over every host CPU and are not counted: keep them off the pinned CPUs on the host itself (`isolcpus=`, or `CPUAffinity=` in `/etc/systemd/system.conf`, or a TuneD profile that does it). Huge pages are counted per host, not per NUMA node. A clone of a pinned VM copies its pins and devices, so the two conflict until one of them is changed.
+
+A VM is *pinned* when its definition pins CPUs, binds its memory to host NUMA nodes or has host PCI devices: it only runs on its host (no live migration, no restart elsewhere; libvirt starts it again after a host reboot when its autostart is on). Huge pages, locked memory, `host-passthrough` and vhostmd do not pin a VM: the scheduler checks another host for them.
+
+=== 4.4 PCI passthrough
+
+A new VM can get host PCI devices (NICs, NVMe, GPUs, SR-IOV virtual functions the host made) through VFIO. REST only for now:
+
+* by address, `"host_devices": ["0000:41:00.0"]`, for a VM that lives on one host (name the host);
+* by kind, `"device_requests": [{"vendor_id": "8086", "product_id": "1572", "count": 1}]` (`product_id` may be left out: any product of the vendor), and the scheduler picks a host with that many free devices and uses their addresses.
+
+The host page lists the devices with their IOMMU group and whether each can be given to a VM, with the reason when not (the host uses it, its IOMMU group holds a device the host uses, the IOMMU is off). A device's whole IOMMU group goes to the VM (a GPU brings its audio function; PCI bridges stay), so the VM may get more addresses than you asked for. libvirt detaches the devices from their host drivers when the VM starts and gives them back when it stops (`managed='yes'`).
+
+What the host needs: the IOMMU on (`intel_iommu=on` or `amd_iommu=on` on the kernel command line, and VT-d or AMD-Vi in the firmware), and a system connection. Passthrough needs svmm-agent 0.6.0 or later; a host with an older agent is not given devices. A GPU guest usually also needs UEFI firmware.
+
+....
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"vm":{"name":"nic1","memory_mib":4096,"vcpus":2,
+       "device_requests":[{"vendor_id":"8086","product_id":"1572","count":1}]}}' \
+  https://svmm.example.com:4443/api/v1/vms
+....
+
+_Tested with mocks and unit tests only_ (server, agent, the fake agent): not on a real host with a device passed through.
 
 == 5. Open
 
 * The create form does not offer NUMA cells or I/O thread pins (REST only), and the *XML* tab of the form does not carry the tuning.
 * A VM defined from raw XML is not checked for the channel.
 * A guest was not yet checked end to end (`vm-dump-metrics -i` inside a VM on the lab); the host side is.
-* The SAP profile that sets all of this in one choice, and host checks such as IOMMU and the TuneD profile (the huge pages check is done), are listed in the project's `TODO.md` (section 6).
+* The SAP profile that sets all of this in one choice, and the TuneD profile check, are listed in the project's `TODO.md` (section 6). The huge pages, IOMMU (per device) and exclusive CPU checks are done.
+* The create form does not offer PCI devices (REST only), and the devices of an existing VM cannot be changed; the host page does not show which CPUs and devices VMs hold.
 * The disk transport (read-only shared-memory disk) is not built by SVMM.
