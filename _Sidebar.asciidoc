@@ -12,4 +12,5 @@ link:Home[*SVMM*]
 
 *Working on SVMM*
 
+* link:Design[Design and accessibility]
 * link:Developer-guide[Developer guide]

@@ -15,3 +15,4 @@ SVMM (Simple Virtual Machine Manager) is a control plane for libvirt hosts: a se
 == Working on SVMM
 
 * link:Developer-guide[Developer guide]: repository layout, build, test, how the pieces talk, how to add a feature.
+* link:Design[Design and accessibility]: logo, color palette and the accessibility rules for the web UI.

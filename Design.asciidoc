@@ -1,0 +1,109 @@
+This page is the visual design and accessibility guide for the SVMM web UI. SVMM is a lean tool, and the UI should look and feel lean.
+
+image::logo/svmm-128.png[SVMM logo,128]
+
+== Logo
+
+The logo is six isometric cubes joined by links: the hosts of a cluster. The files are in `logo/`.
+
+[cols="2,3",options="header"]
+|===
+|File |Use
+|`svmm-1024.png`, `svmm-512.png` |Full logo on white, for documents and the README.
+|`svmm-128.png`, `svmm-64.png` |Full logo, smallest size where its detail still reads.
+|`svmm-mini.svg`, `svmm-mini-*.png`, `favicon.ico` |Simplified mark (one cube, three satellites) for 48 px and smaller: favicon, browser tab, sidebar.
+|===
+
+Use the simplified mark below 48 px. Keep clear space of at least a quarter of the logo width around it, and do not place it on a mid-tone green or cyan background.
+
+== Color palette
+
+Each role has a dark-mode and a light-mode value, because a color that works on a dark background often fails on a light one: the dark-mode green is only 2.4:1 on white. The ratios are WCAG 2.x, measured against the background named in the cell.
+
+[cols="2,3,3,4",options="header"]
+|===
+|Role |Dark mode |Light mode |Used for
+|*Brand green* |`#2EBE59` (7.3:1 on `#0C1921`) |`#157F3B` (5.1:1 on white) |Primary accent, healthy node and running VM, action buttons, active links
+|*Mint / cyan* |`#00D8F6` (10.3:1 on `#0C1921`) |`#0E7490` (5.4:1 on white) |Node connection routes, live gRPC traffic, secondary status
+|*Background* |`#0C1921`, cards `#1E2D38` |`#F8FAFC`, cards `#EDF2F7` |Page, sidebar, cards and tables
+|*Slate* |`#334351` borders, `#94A3B8` muted text (5.5:1 on cards) |`#475569` muted text (7.2:1 on `#F8FAFC`) |Borders, inactive states, secondary text
+|*Text* |`#FFFFFF` (14.1:1 on cards) |`#0F172A` (17.1:1 on `#F8FAFC`) |Titles and body text
+|*Alert / danger* |`#F87171` (5.1:1 on cards) |`#B91C1C` (6.2:1 on `#F8FAFC`) |Failed nodes, resource exhaustion, high CPU
+|*Warning / idle* |`#FBBF24` (8.5:1 on cards) |`#92400E` (6.8:1 on `#F8FAFC`) |Warning threshold, rebalancing, unassigned replica nodes
+|===
+
+The logo uses the dark-mode green (`#2EBE59`), cyan (`#00D8F6`) and slate (`#22313D`, `#0C1921`) on white. A logo has no WCAG contrast requirement.
+
+== Keep it lean
+
+SVMM aims at minimal cluster management with low resource use and no external database. The UI shows that.
+
+* *Light visuals*: pure CSS and SVG with LiveView rendering, no heavy chart libraries.
+* *Dense and calm*: compact cards and small sparklines, not large animated graphs.
+* *Footprint badge*: a small badge with the real overhead of the server and agent (for example `< 2% CPU / 25 MB RAM`). Use the measured numbers (_SVMM_ARCHITECTURE.md_), not made-up ones.
+
+=== Nodes and VMs
+
+* Isometric status badges that match the logo show the topology (primary, replicas, node health).
+* Status pills: brand green for running VMs and connected agents, slate for stopped or paused ones, amber or red for degraded or failed. A pill always has an icon and a text label, see <<_never_color_alone,Never color alone>>.
+* A host card shows: host name and role (primary or replica), memory and CPU bars (green to mint), VM count and storage pool indicator.
+
+=== Typography
+
+* Sans-serif: *Inter*, *Source Sans* or *Roboto*, for dense data views.
+* Monospace: *JetBrains Mono* or *Fira Code*, for XML editing, gRPC message logs and resource values.
+
+=== Dark and light mode
+
+* Dark mode is the recommended default for administrators: `#0C1921` background, `#1E2D38` cards, dark-mode column of the palette.
+* Light mode uses the light-mode column. Never reuse a dark-mode color on a light background: `#2EBE59`, `#00D8F6` and `#FBBF24` are all below 3:1 on white.
+* Both follow `prefers-color-scheme` until the user picks one; the choice is remembered.
+
+== Accessibility
+
+The target is *WCAG 2.2 level AA* for the LiveView UI. Every UI change is reviewed against these rules.
+
+=== Contrast
+
+* Text, including text in buttons, pills and badges: at least *4.5:1*. Large text (24 px, or 18.66 px bold): at least *3:1*.
+* Parts of the UI needed to understand it (icons, status dots, input borders, focus rings, chart lines and bars): at least *3:1* against their neighbor.
+* Use only the pairs in the palette table. Measure any new pair, do not judge it by eye.
+* Placeholder text, informative text that looks disabled, and text over a gradient or the cluster map need 4.5:1 too. Decoration and truly disabled controls are exempt.
+
+[#_never_color_alone]
+=== Never color alone
+
+* A status is shown by color, an icon or shape, and a text label: running (filled circle, "Running"), stopped (square, "Stopped"), paused (two bars, "Paused"), degraded (triangle, "Degraded"), failed (cross, "Failed"). Green against red is the commonest color-blindness confusion, so shape and label carry the meaning.
+* A usage bar also shows its value as text (`72%`).
+* A link in running text is underlined, not only colored.
+* Chart series differ by label or line style as well as by color.
+
+=== Keyboard and focus
+
+* Everything works with the keyboard alone: menus, tree, tables, dialogs, the console and the XML editor. The tab order follows the reading order.
+* The focus ring is always visible: 2 px, at least 3:1 against the background and the element. Never use `outline: none` without a replacement.
+* A dialog takes focus when it opens, keeps it inside, closes on `Esc` and gives focus back to the button that opened it.
+* The VNC console captures keys, so it must not trap the keyboard: show how to leave it.
+* Click targets are at least *24 x 24 px*; make them larger in tables where space allows.
+
+=== Screen readers and semantics
+
+* Use real elements (`button`, `a`, `table`, `th scope`, `label`) before ARIA. Icon-only buttons get an `aria-label`; decorative icons get `aria-hidden="true"`.
+* Changes that matter (a VM changed state, a command failed, an agent disconnected) go to a polite `aria-live` region; failures use `role="alert"`. Do not announce heartbeats or usage ticks.
+* Every form field has a visible label, and its error is linked with `aria-describedby` and says what is wrong and how to fix it.
+* One `h1` per page, headings in order, landmarks (`nav`, `main`) and a "Skip to content" link.
+* The logo has `alt="SVMM"` when alone, and an empty `alt` when the name is written next to it.
+
+=== Motion, size and layout
+
+* Respect `prefers-reduced-motion`: no moving spinners or animated graphs, show a static state.
+* Nothing flashes more than 3 times a second.
+* The page works at 200% zoom and at 320 px width without two-direction scrolling (a table may scroll sideways inside its own container). Use `rem` for text sizes.
+* Nothing is available only on hover: what a tooltip shows is also reachable by focus and by tap.
+
+=== How to check
+
+* Compute the contrast ratio of every new color pair (WCAG 2.x formula).
+* Go through each new page with the keyboard only, with VoiceOver or NVDA, at 200% zoom, with reduced motion on, and with a color-blindness simulation.
+* Add an automated check (axe-core) to the browser tests. It finds only part of the problems, so it does not replace the manual steps.
+* Say in the pull request what was tested for real and what was not.
